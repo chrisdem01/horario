@@ -5,6 +5,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+- Approved time off from Odoo is shown as final: the day is tinted green with a lock and an "Approved" label, apart from days still open to plan. A full approved day has nothing left to plan, so it can't be opened. Requested (pending) leave keeps its dashed look and stays marked as not final.
+- Planner: when a time is moved or removed because of time off in Odoo, a message says what changed and why (for example "08:00 was moved to 14:15").
+- "Left to 40h" also shows what is left when today's open check-in is counted.
+- A "This week" button when you are looking at another week, a loading skeleton instead of plain text, and a "Try again" button when Odoo can't be reached.
+
+### Changed
+- Cards renamed so "leave" only means time off: "Friday leave" is now "Finish Friday at" and "Leave today at" is now "Earliest finish today". The four cards always stay in the same places.
+- Durations are written like "6h 19m" and clock times like "17:00", so the two can't be mixed up.
+- Planner: times you checked in at (and checked out at) in Odoo can no longer be changed or removed, and show a lock. You can still add more time, and set the check-out of a check-in that is still open.
+- Planner: time off from Odoo (approved or pending) is locked and shown as a label with a lock instead of a greyed-out list. New times stay in the part of the day you are working: after a morning off they start at 14:15, after an afternoon off they end by 13:15, and on a full day off none can be added.
+- Planner: only day types that are possible are offered. If you checked in this morning, morning off and full day off are not listed (and likewise for the afternoon); if you were in both halves, no leave is offered and the planner says why. A leave you chose earlier is removed, with a message, if your check-ins now rule it out. Weekends no longer show day type or casual leave.
+- Planner: casual leave is chosen with a start time and a length that only offers valid choices (15-minute steps, 30 minutes to 2 hours, inside core hours and outside time off). It is added with "+ Add casual leave".
+- Planner: explanations are in small (i) tooltips that float over the panel instead of pushing the rows down, and the rest is under "How leave is counted".
+- Planner: "Done" is now the main button and comes first; "Reset to Odoo" is a secondary button after it.
+- Your changes in the planner are called "what-if" to make clear Odoo is not changed.
+- "Count pending requests" moved above the table. Small text is a little larger and estimated times are easier to read.
+- A check-in with no check-out on a day with the afternoon off is now assumed to end at 13:15 instead of 18:30.
+
+### Fixed
+- Planner: typing a time no longer stops after the first digit. The panel used to redraw after every digit and take focus away from the field. Times are now saved when you leave the field or press Enter.
+
+### Accessibility
+- Days are real buttons: reachable with Tab, opened with Enter or Space, and focus stays where you were after the panel redraws. The panel is announced as a dialog, closes with Esc and returns focus to the button, and has a visible focus ring.
+
 ## [1.6.1] - 2026-11-18
 
 ### Fixed

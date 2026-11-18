@@ -62,6 +62,16 @@
     return sign + String(Math.floor(a / 60)).padStart(2, '0') + ':' + String(a % 60).padStart(2, '0');
   };
 
+  // Durations are written "6h 19m" so they can't be mistaken for a clock time ("06:19").
+  const fmtDur = (min) => {
+    if (min == null) return '';
+    const sign = min < 0 ? '-' : '';
+    const a = Math.abs(Math.round(min));
+    const h = Math.floor(a / 60);
+    const m = a % 60;
+    return sign + (h === 0 && m ? '' : h + 'h') + (h && m ? ' ' : '') + (m ? m + 'm' : '');
+  };
+
   function compileRules(overrides) {
     const merged = { ...DEFAULT_RULES, ...(overrides || {}) };
     const R = {};
@@ -115,9 +125,116 @@
     return gaps;
   }
 
-  function casualErrors(c, weekday, R) {
+  /*
+   * The times shown in the planner for one day, with what the user may not touch.
+   *  - Check-ins recorded in Odoo can't be removed or moved (`inFixed`); a recorded check-out can't
+   *    be changed either (`fixed`). A check-in with no check-out yet can still get its check-out.
+   *  - Time off from Odoo (`limits`) closes part of the day: a morning off means new times start at
+   *    14:15, an afternoon off means they end by 13:15, a full day off means none can be added.
+   */
+  function sanitizeIntervals(list, recorded, limits) {
+    const out = (list || []).filter((iv) => iv && iv.in != null).map((iv) => ({ in: iv.in, out: iv.out == null ? null : iv.out }));
+    for (const r of recorded || []) {
+      if (!r || r.in == null) continue;
+      let t = out.find((iv) => iv.in === r.in && !iv.inFixed);
+      if (!t) { t = { in: r.in, out: r.out == null ? null : r.out }; out.push(t); }
+      t.inFixed = true;
+      if (r.out != null) { t.out = r.out; t.fixed = true; }
+    }
+    const notes = [];
+    const withNotes = (list) => { list.notes = notes; return list; };
+    if (limits) {
+      const said = new Set();
+      const moved = (from, to, why) => {
+        const msg = `${why} ${fmt(from)} was moved to ${fmt(to)}.`;
+        if (!said.has(msg)) { said.add(msg); notes.push(msg); }
+      };
+      const morning = 'The morning is time off in Odoo, so';
+      const afternoon = 'The afternoon is time off in Odoo, so';
+      for (const iv of out) {
+        if (iv.fixed) continue;
+        if (!iv.inFixed) {
+          if (limits.from != null && iv.in < limits.from) { moved(iv.in, limits.from, morning); iv.in = limits.from; }
+          if (limits.to != null && iv.in > limits.to) { moved(iv.in, limits.to, afternoon); iv.in = limits.to; }
+        }
+        if (iv.out != null) {
+          if (limits.to != null && iv.out > limits.to) { moved(iv.out, limits.to, afternoon); iv.out = limits.to; }
+          if (iv.out < iv.in) iv.out = iv.in;
+        }
+      }
+      if (limits.none) {
+        const kept = out.filter((iv) => iv.inFixed);
+        if (kept.length < out.length) notes.push('The whole day is time off in Odoo, so the times you added were removed.');
+        return withNotes(kept);
+      }
+    }
+    return withNotes(out);
+  }
+
+  // The casual leave choices that are allowed, so the planner can offer only valid ones:
+  // start times inside core hours, and for a start, the lengths that still fit in the same core window.
+  function casualStarts(weekday, R, limits) {
+    const out = [];
+    for (const [s, e] of coreWindows(weekday, R)) {
+      for (let t = s; t + R.casualMinMinutes <= e; t += R.casualStepMinutes) {
+        if (limits && (limits.none
+          || (limits.from != null && t < limits.from)
+          || (limits.to != null && t + R.casualMinMinutes > limits.to))) continue;
+        out.push(t);
+      }
+    }
+    return out;
+  }
+
+  function casualLengths(start, weekday, R, limits) {
+    const win = coreWindows(weekday, R).find(([s, e]) => start >= s && start < e);
+    if (!win) return [];
+    const out = [];
+    for (let len = R.casualMinMinutes; len <= R.casualMaxMinutes; len += R.casualStepMinutes) {
+      const end = start + len;
+      if (end > win[1] || (limits && limits.to != null && end > limits.to)) break;
+      out.push(len);
+    }
+    return out;
+  }
+
+  // Which halves of the day you were really in the office, from your recorded check-ins.
+  // A check-in with no check-out counts until now (today) or until the end of the day (earlier days).
+  function presenceByHalf(intervals, R, isToday, now) {
+    let am = false;
+    let pm = false;
+    for (const iv of intervals || []) {
+      if (!iv || iv.in == null) continue;
+      const end = iv.out != null ? iv.out
+        : Math.max(iv.in + 1, isToday ? (now == null ? 0 : now) : R.countUntil);
+      if (overlap(iv.in, end, R.countFrom, R.morningEnd) > 0) am = true;
+      if (overlap(iv.in, end, R.afternoonStart, R.countUntil) > 0) pm = true;
+    }
+    return { am, pm };
+  }
+
+  // Day types you can still choose: you can't take the morning off if you were in the office in the morning.
+  function dayTypeChoices(seen) {
+    const out = ['normal'];
+    if (!seen.am) out.push('half-am');
+    if (!seen.pm) out.push('half-pm');
+    if (!seen.am && !seen.pm) out.push('full');
+    return out;
+  }
+
+  function dayTypeReason(seen) {
+    if (seen.am && seen.pm) return "Time off isn't available: you were in the office this morning and this afternoon.";
+    if (seen.am) return "Morning off and full day off aren't offered: you were in the office this morning.";
+    if (seen.pm) return "Afternoon off and full day off aren't offered: you were in the office this afternoon.";
+    return '';
+  }
+
+  function casualErrors(c, weekday, R, limits) {
     if (!c || c.in == null || c.out == null) return ['Enter a start and an end time.'];
     const errors = [];
+    if (limits && limits.none) errors.push('The whole day is already time off in Odoo.');
+    if (limits && limits.from != null && c.in < limits.from) errors.push(`The morning is already time off in Odoo. Start at ${fmt(limits.from)} or later.`);
+    if (limits && limits.to != null && c.out > limits.to) errors.push(`The afternoon is already time off in Odoo. End by ${fmt(limits.to)}.`);
     const len = c.out - c.in;
     if (c.in % R.casualStepMinutes || c.out % R.casualStepMinutes) errors.push(`Use ${R.casualStepMinutes}-minute steps (e.g. 09:00, 09:15).`);
     if (len < R.casualMinMinutes) errors.push(`Minimum is ${fmt(R.casualMinMinutes)}.`);
@@ -210,10 +327,10 @@
 
   /*
    * input: { date, weekday (0=Mon..6=Sun), intervals: [{in, out}] (minutes; out may be null),
-   *          isToday, isFuture, timeOffHours, odooHours }
+   *          isToday, isFuture, timeOffHours }
    * override (from the user's planner): { intervals?, dayType?, casual?: {in, out} }
    */
-  function buildDay(input, R, override) {
+  function buildDay(input, R, override, now) {
     const ov = override || {};
     const weekend = input.weekday >= 5;
     const planned = Array.isArray(ov.intervals);
@@ -236,16 +353,23 @@
       hours: 0,
       excess: 0,
       gaps: [],
-      edited: planned || !!ov.dayType || !!ov.casual,
+      edited: false,
       planned,
+      leaveLocked: false,   // day type comes from Odoo time off: the planner can't change it
+      limits: null,         // part of the day closed by that time off
+      editIntervals: [],    // times for the planner, with `inFixed` / `fixed` for recorded ones
+      editNotes: [],
+      dayTypeChoices: ['normal'], // day types the planner may offer, from what you recorded
+      dayTypeNote: '',            // why some are missing
     };
-
-    const raw = (planned ? ov.intervals : (input.intervals || []))
-      .filter((iv) => iv && iv.in != null).map((iv) => ({ ...iv })).sort((a, b) => a.in - b.in);
 
     // Day type and leave credit.
     const off = input.timeOffHours || 0;
+    let ignoredDayType = null;
     if (!weekend) {
+      const seen = presenceByHalf(input.intervals, R, input.isToday, now);
+      day.dayTypeChoices = dayTypeChoices(seen);
+      day.dayTypeNote = dayTypeReason(seen);
       let odoo = Array.isArray(input.leaves) ? classifyLeaves(input.leaves, R) : null;
       // No leave request this day but Odoo still reports time off (e.g. a public holiday):
       // fall back to time_off_hours below.
@@ -255,39 +379,58 @@
         day.pendingLeaves = odoo.pending;
         day.leaveNames = odoo.names;
       }
-      if (ov.dayType) {
-        day.dayType = ov.dayType;
-        day.dayTypeSource = 'you';
-      } else if (odoo) {
+      // The day type Odoo gives (null when Odoo has no half/full day off). The planner can't change it.
+      let odooType = null;
+      if (odoo) {
         // Exact time off from Odoo; time_off_hours is not needed.
-        day.dayType = odoo.dayType;
-        day.dayTypePending = odoo.dayTypePending;
-        if (odoo.dayType !== 'normal') day.dayTypeSource = 'odoo';
+        if (odoo.dayType !== 'normal') { odooType = odoo.dayType; day.dayTypePending = odoo.dayTypePending; }
       } else if (off >= R.fullDayLeaveHours) {
-        day.dayType = 'full';
-        day.dayTypeSource = 'odoo';
+        odooType = 'full';
       } else if (off >= R.halfDayLeaveHours) {
-        day.dayType = raw.some((iv) => iv.in < R.coreMorningEnd) ? 'half-pm' : 'half-am';
-        day.dayTypeSource = 'odoo';
+        odooType = (input.intervals || []).some((iv) => iv && iv.in != null && iv.in < R.coreMorningEnd) ? 'half-pm' : 'half-am';
       } else if (off > 0) {
         // Approved casual leave: shown for information only. Odoo already includes it in the
         // check-in/check-out times, so adding it again would count it twice.
         day.odooCasual = Math.round(off * 60);
       }
+      if (odooType) {
+        day.dayType = odooType;
+        day.dayTypeSource = 'odoo';
+        day.leaveLocked = true;
+        day.limits = odooType === 'half-am' ? { from: R.afternoonStart }
+          : odooType === 'half-pm' ? { to: R.morningEnd }
+          : { none: true };
+      } else if (ov.dayType && day.dayTypeChoices.includes(ov.dayType)) {
+        day.dayType = ov.dayType;
+        day.dayTypeSource = 'you';
+      } else if (ov.dayType) {
+        ignoredDayType = ov.dayType; // chosen earlier, but your check-ins now rule it out
+      }
       day.leaveBlocks = leaveBlocks(day.dayType, R);
 
       if (ov.casual) {
         const c = { in: toMin(ov.casual.in), out: toMin(ov.casual.out) };
-        day.casualErrors = casualErrors(c, input.weekday, R);
+        day.casualErrors = casualErrors(c, input.weekday, R, day.limits);
         day.casualInput = c;
         if (!day.casualErrors.length) day.casual = { ...c, casual: true };
       }
     }
 
-    // Clock events -> blocks. Missing check-outs: still in (today) or assumed 18:30.
+    day.edited = planned || !!ov.casual || day.dayTypeSource === 'you';
+
+    // Check-ins from Odoo always stay; time off from Odoo closes part of the day for added times.
+    day.editIntervals = sanitizeIntervals(planned ? ov.intervals : input.intervals, input.intervals, day.limits);
+    day.editNotes = [...day.editIntervals.notes]; // what was moved or removed, to tell the user
+    if (ignoredDayType) day.editNotes.push(`${DAY_TYPES[ignoredDayType]} was removed. ${day.dayTypeNote}`);
+    const raw = day.editIntervals.map((iv) => ({ ...iv })).sort((a, b) => a.in - b.in);
+
+    // Clock events -> blocks. Missing check-outs: still in (today) or assumed 18:30
+    // (or 13:15 when the afternoon is time off).
+    const latestEnd = day.limits && day.limits.to != null ? Math.min(R.countUntil, day.limits.to) : R.countUntil;
     let blocks = raw.map((iv) => {
-      if (iv.out != null) return { in: iv.in, out: iv.out, planned };
-      const b = { in: iv.in, out: Math.max(iv.in, R.countUntil), estOut: true, planned };
+      const blockPlanned = planned && !iv.fixed;
+      if (iv.out != null) return { in: iv.in, out: iv.out, planned: blockPlanned };
+      const b = { in: iv.in, out: Math.max(iv.in, latestEnd), estOut: true, planned: blockPlanned };
       if (input.isToday) b.open = true;
       return b;
     });
@@ -371,8 +514,10 @@
    */
   function computeWeek(inputs, ruleOverrides, nowMinutes, overrides) {
     const R = compileRules(ruleOverrides);
-    const days = inputs.map((d) => buildDay(d, R, overrides && overrides[d.date]));
+    const days = inputs.map((d) => buildDay(d, R, overrides && overrides[d.date], nowMinutes));
     const sum = () => days.reduce((a, d) => a + d.hours, 0);
+    // Latest you can leave: 18:30, or 13:15 when the afternoon is time off in Odoo.
+    const latestOf = (d) => (d.limits && d.limits.to != null ? Math.min(R.countUntil, d.limits.to) : R.countUntil);
 
     // Friday: earliest leaving time (not before end of core hours) that brings the week to 40h.
     let fridayLeave = null;
@@ -381,8 +526,8 @@
       const block = movableEnd(fri);
       if (block) {
         const others = sum() - fri.hours;
-        const t = earliestEnd(fri, block, departureFloor(fri, R), R.countUntil, (d) => others + d.hours >= R.weeklyTarget, R);
-        block.out = t != null ? t : Math.max(R.countUntil, block.in);
+        const t = earliestEnd(fri, block, departureFloor(fri, R), latestOf(fri), (d) => others + d.hours >= R.weeklyTarget, R);
+        block.out = t != null ? t : Math.max(latestOf(fri), block.in);
         finish(fri, R);
         fridayLeave = block.out;
       }
@@ -412,7 +557,7 @@
         const block = movableEnd(d);
         if (block) {
           const original = block.out;
-          todayLeaveAt = earliestEnd(d, block, departureFloor(d, R), R.countUntil, (x) => x.hours >= R.dailyTarget, R);
+          todayLeaveAt = earliestEnd(d, block, departureFloor(d, R), latestOf(d), (x) => x.hours >= R.dailyTarget, R);
           block.out = original;
           finish(d, R);
         }
@@ -432,7 +577,7 @@
     };
   }
 
-  const api = { DEFAULT_RULES, DAY_TYPES, compileRules, computeWeek, buildDay, classifyLeaves, casualErrors, coreWindows, leaveBlocks, counted, toMin, fmt };
+  const api = { DEFAULT_RULES, DAY_TYPES, compileRules, computeWeek, buildDay, classifyLeaves, sanitizeIntervals, presenceByHalf, dayTypeChoices, casualErrors, casualStarts, casualLengths, coreWindows, leaveBlocks, counted, toMin, fmt, fmtDur };
   root.HorarioCalc = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

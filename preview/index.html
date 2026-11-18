@@ -1,0 +1,137 @@
+<!doctype html>
+<!--
+  Standalone preview of the Horario panel. No Odoo account needed.
+
+  It loads the real src/calc.js, src/odoo.js and src/panel.js, and replaces only the two things the
+  extension gets from outside: Odoo's JSON-RPC responses and the browser extension storage.
+  The sample week is built around today, so there is always an "in progress" day.
+  Not part of the extension: build.sh only copies src/ and popup/.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Horario preview</title>
+  <style>
+    body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #f2f3f5; color: #2b2f33; }
+    .fake-nav { background: #714b67; color: #fff; padding: 10px 16px; font-weight: 600; }
+    .fake-page { padding: 24px 16px; max-width: 900px; }
+    .note { background: #fff; border: 1px solid #d8dee4; border-radius: 8px; padding: 12px 16px; max-width: 560px; }
+    .note b { display: block; margin-bottom: 4px; }
+    .note code { background: #f2f3f5; padding: 1px 4px; border-radius: 4px; }
+    .sample { margin-top: 12px; color: #656d76; font-size: 12px; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #15181d; color: #e6edf3; }
+      .note { background: #1c2128; border-color: #3d444d; }
+      .note code { background: #262c36; }
+    }
+  </style>
+</head>
+<body>
+  <div class="fake-nav">Fake Odoo page (preview only)</div>
+  <div class="fake-page">
+    <div class="note">
+      <b>Horario preview with sample data</b>
+      The panel opens at the bottom right. Click a day to plan it. Changes are kept in this browser tab only.
+      Use <code>?reset</code> in the address to clear them.
+      <div class="sample" id="sample"></div>
+    </div>
+  </div>
+
+  <script>
+    // ---- fake extension APIs (storage kept in sessionStorage so a reload keeps your plans)
+    if (location.search.includes('reset')) sessionStorage.removeItem('horario-preview-store');
+    const mem = JSON.parse(sessionStorage.getItem('horario-preview-store') || '{}');
+    globalThis.chrome = {
+      runtime: { getManifest: () => ({ version: 'preview' }), onMessage: { addListener() {} } },
+      storage: { local: {
+        async get(key) { return key in mem ? { [key]: mem[key] } : {}; },
+        async set(obj) { Object.assign(mem, obj); sessionStorage.setItem('horario-preview-store', JSON.stringify(mem)); },
+      } },
+    };
+
+    // ---- fake Odoo: answers the three calls the extension makes
+    const TZ = 'Europe/Nicosia';
+    const realFetch = globalThis.fetch.bind(globalThis);
+    const reply = (result) => new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result }), { headers: { 'Content-Type': 'application/json' } });
+
+    // Local clock time in Nicosia -> the UTC "YYYY-MM-DD HH:MM:SS" string Odoo would send.
+    function toUTC(date, hhmm) {
+      const O = globalThis.HorarioOdoo;
+      const [h, m] = hhmm.split(':').map(Number);
+      for (const offset of [2, 3]) {
+        const ms = Date.parse(`${date}T00:00:00Z`) + ((h - offset) * 60 + m) * 60000;
+        const s = new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+        const back = O.toLocalDateTime(s, TZ);
+        if (back.date === date && back.min === h * 60 + m) return s;
+      }
+      return null;
+    }
+
+    // Per weekday (Mon = 0) check-in/check-out pairs. Days before today use these; today is left open.
+    const PAST = [
+      [['07:50', '13:10'], ['14:20', '17:45']],
+      [['08:05', '12:50'], ['14:30', '18:35']],
+      [['07:35', '13:20'], ['14:10', '17:30']],
+      [['08:00', '13:00'], ['14:15', '18:00']],
+      [['07:45', '13:15'], ['14:15', '16:30']],
+    ];
+
+    function sampleWeek() {
+      const O = globalThis.HorarioOdoo;
+      const today = O.todayISO(TZ);
+      const monday = O.mondayOf(today);
+      const rows = [];
+      PAST.forEach((pairs, i) => {
+        const date = O.addDays(monday, i);
+        if (date > today) return;
+        pairs.forEach(([a, b], k) => {
+          if (date === today && k > 0) return; // today: one morning block, still checked in
+          rows.push({
+            id: rows.length + 1, date, day: date,
+            check_in: toUTC(date, a),
+            check_out: date === today ? false : toUTC(date, b),
+            in_work_hours: 0, time_off_hours: 0, is_absent: false,
+          });
+        });
+      });
+      const tue = O.addDays(monday, 1), thu = O.addDays(monday, 3), fri = O.addDays(monday, 4);
+      const leaves = [
+        { id: 1, display_name: 'Work From Home', holiday_status_id: [2, 'Work From Home'], state: 'validate',
+          date_from: toUTC(tue, '14:15'), date_to: toUTC(tue, '18:30') },
+        { id: 2, display_name: 'Annual Leave', holiday_status_id: [1, 'Annual Leave'], state: 'validate',
+          date_from: toUTC(thu, '07:30'), date_to: toUTC(thu, '18:30') },
+        { id: 3, display_name: 'Annual Leave', holiday_status_id: [1, 'Annual Leave'], state: 'confirm',
+          date_from: toUTC(fri, '14:15'), date_to: toUTC(fri, '18:30') },
+      ];
+      return { rows, leaves, monday, today };
+    }
+
+    globalThis.fetch = async (url, opts) => {
+      const u = String(url);
+      if (u.includes('/web/session/get_session_info')) {
+        return reply({ uid: 1, name: 'Sample User', user_context: { tz: TZ, lang: 'en_GB' } });
+      }
+      if (u.includes('weekly.attendance')) return reply({ records: sampleWeek().rows });
+      if (u.includes('hr.leave')) return reply(sampleWeek().leaves);
+      return realFetch(url, opts);
+    };
+  </script>
+
+  <!-- the real extension code -->
+  <script src="../src/calc.js"></script>
+  <script src="../src/odoo.js"></script>
+  <script src="../src/panel.js"></script>
+
+  <script>
+    const w = sampleWeek();
+    document.getElementById('sample').textContent =
+      `Sample week starting ${w.monday}. Today is ${w.today}. Tuesday afternoon is approved work from home, Thursday is an approved day off, Friday afternoon is a pending request.`;
+    // Open the panel straight away (the extension does this from its button).
+    setTimeout(() => {
+      const fab = document.getElementById('horario-root').shadowRoot.querySelector('.fab');
+      if (fab) fab.click();
+    }, 300);
+  </script>
+</body>
+</html>

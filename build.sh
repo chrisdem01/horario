@@ -1,10 +1,16 @@
 #!/bin/sh
 # Builds dist/horario-chromium.zip (Chrome, Edge, Brave...) and dist/horario-firefox.zip.
+#
+# dist/chromium and dist/firefox are updated in place (their contents are replaced, the folders
+# themselves are kept), so a browser that loaded one with "Load unpacked" keeps pointing at it.
+# Rebuild, then reload the extension and refresh the Odoo tab.
 set -e
 cd "$(dirname "$0")"
 VERSION=$(node -p "require('./manifest.json').version")
-rm -rf dist && mkdir -p dist/chromium dist/firefox
+mkdir -p dist/chromium dist/firefox
+rm -f dist/*.zip
 for target in chromium firefox; do
+  find dist/$target -mindepth 1 -maxdepth 1 -exec rm -rf {} +
   cp -R src popup dist/$target/
 done
 cp manifest.json dist/firefox/manifest.json
