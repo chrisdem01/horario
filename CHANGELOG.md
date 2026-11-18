@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-11-18
+
 ### Added
 - Approved time off from Odoo is shown as final: the day is tinted green with a lock and an "Approved" label, apart from days still open to plan. A full approved day has nothing left to plan, so it can't be opened. Requested (pending) leave keeps its dashed look and stays marked as not final.
 - Planner: when a time is moved or removed because of time off in Odoo, a message says what changed and why (for example "08:00 was moved to 14:15").
