@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Horario</title>
+  <style>
+    :root { --bg:#fff; --fg:#1f2328; --muted:#656d76; --line:#d8dee4; --accent:#0b6e99; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#1c2128; --fg:#e6edf3; --muted:#9198a1; --line:#3d444d; --accent:#4cb3e6; } }
+    body { margin:0; width:280px; padding:14px; background:var(--bg); color:var(--fg);
+           font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+    h1 { font-size:14px; margin:0 0 6px; }
+    p { margin:0 0 10px; color:var(--muted); }
+    button { width:100%; padding:7px 10px; border-radius:6px; border:1px solid var(--accent);
+             background:var(--accent); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+    button[hidden] { display:none; }
+  </style>
+</head>
+<body>
+  <h1>Horario</h1>
+  <p id="msg">Checking…</p>
+  <button id="action" hidden></button>
+  <script src="popup.js"></script>
+</body>
+</html>

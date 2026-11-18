@@ -1,0 +1,39 @@
+# Horario
+
+Browser extension (Manifest V3, Chromium + Firefox) that adds an hours panel to Marlow's Odoo. It recreates the rules of the old MRL FRS Vaadin timesheet app on top of Odoo attendance and time-off data. See README.md for the user-facing rules.
+
+## Layout
+
+- `src/calc.js`: all rules, pure functions, no DOM or network. `DEFAULT_RULES` holds every time and limit. Tested by `test/calc.test.js`.
+- `src/odoo.js`: Odoo JSON-RPC from the content script, and conversion of Odoo rows into per-day calc inputs.
+- `src/panel.js`: floating button and panel (shadow DOM), planner editor, saved plans/settings in `storage.local`.
+- `popup/`: toolbar popup that opens the panel or explains what is blocking it.
+- `build.sh`: builds `dist/` and the two zips. Chromium manifest drops `browser_specific_settings`.
+
+## Rules (decided with the users; don't change without asking)
+
+- Hours = time inside 07:30–13:15 and 14:15–18:30. 13:15–14:15 never counts. Presence outside the windows is Excess.
+- Weekly target 40h, daily 8h. Friday leaving time = earliest time reaching 40h, never before core end.
+- Core hours 09:00–12:45 and 15:00–17:00 (Friday 15:00–16:00). "Leave at" times never before core end unless leave covers it.
+- Casual leave: 15-minute steps, 0:30–2:00, one continuous block per day, inside core hours.
+- Half/full day leave or WFH are time ranges (09:00–13:00, 14:30–18:30), merged with presence. No 8h cap per day: early office time plus a half day WFH can exceed 8h.
+- Leave of any kind must never be counted twice: everything is merged as time ranges before counting.
+
+## Odoo data (learned from real responses)
+
+- Attendance: `weekly.attendance` `web_search_read`. One row per check-in/check-out pair, so a day has zero or many rows; match rows by `date`.
+- Time off: `hr.leave` `search_read`. `date_from`/`date_to` are UTC; convert with the user's tz (Cyprus is UTC+3 in summer, UTC+2 in winter). Odoo uses the counting windows: full day 07:30–18:30, half days 07:30–13:15 / 14:15–18:30. Multi-day leaves span weekends and weeks; split per local day.
+- States: `validate` = approved; `confirm`, `validate1` = pending (counted when "Count pending requests" is on); `refuse`, `cancel` ignored.
+- `time_off_hours` on attendance is only a fallback (e.g. public holidays without a leave request).
+- Odoo hosts: `odoo.marlow-navigation.com`, `marlow-navigation.odoo.com` (listed in `manifest.json` and `popup/popup.js`).
+
+## Privacy and identity
+
+- All requests run in the user's own Odoo tab with their own session. The user id comes from `/web/session/get_session_info`. Never hardcode a uid, company id, cookie or anyone's data, and never paste curl commands containing `session_id` into the repo.
+
+## Working on it
+
+- Run `npm test` after any change to rules; add a test for every rule or Odoo data case.
+- Typing in the shadow DOM must not leak to Odoo: key events are stopped at the shadow root.
+- Every user-visible change gets a line under `## [Unreleased]` in CHANGELOG.md.
+- Releases follow RELEASING.md exactly (version in `manifest.json`, changelog section, tag `vX.Y.Z`, GitHub Actions publishes the zips).

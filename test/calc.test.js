@@ -1,0 +1,387 @@
+// Run with: npm test
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { computeWeek, buildDay, compileRules, toMin, fmt } = require('../src/calc.js');
+
+const R = compileRules();
+// pairs: [['08:00','12:30'], ['13:15', null]] -> one Odoo row each
+const iv = (pairs) => pairs.map(([i, o]) => ({ in: toMin(i), out: toMin(o) }));
+const day = (pairs, extra = {}) =>
+  buildDay({ date: '2026-11-16', weekday: 0, intervals: iv(pairs), isToday: false, isFuture: false, ...extra }, R);
+const hrs = (d) => fmt(d.hours);
+
+test('worked example: back from lunch before 14:15', () => {
+  const d = day([['08:10', '12:50'], ['13:40', '18:00']]);
+  assert.equal(hrs(d), '08:25');
+  assert.equal(fmt(d.excess), '00:35');
+});
+
+test('counting starts at 07:30, earlier goes to excess', () => {
+  const d = day([['07:00', '13:15'], ['14:15', '17:00']]);
+  assert.equal(hrs(d), '08:30');
+  assert.equal(fmt(d.excess), '00:30');
+});
+
+test('no lunch clock events: 13:15-14:15 still not counted', () => {
+  assert.equal(hrs(day([['08:00', '18:00']])), '09:00');
+});
+
+test('back before 13:15: time until 13:15 counts, 13:15-14:15 does not', () => {
+  assert.equal(hrs(day([['08:00', '12:00'], ['12:30', '17:30']])), '08:00');
+});
+
+test('lunch out after 14:15 counts the time after 14:15', () => {
+  // 09:00-13:15 (4:15) + 14:15-14:45 (0:30) + 15:30-18:30 (3:00)
+  assert.equal(hrs(day([['09:00', '14:45'], ['15:30', '18:30']])), '07:45');
+});
+
+test('departure capped at 18:30, rest is excess', () => {
+  const d = day([['09:00', '13:15'], ['14:15', '19:30']]);
+  assert.equal(hrs(d), '08:30');
+  assert.equal(fmt(d.excess), '01:00');
+});
+
+test('any number of rows per day: breaks are not counted', () => {
+  // coffee break 10:00-10:20, lunch 13:00-13:45
+  const d = day([['08:00', '10:00'], ['10:20', '13:00'], ['13:45', '18:00']]);
+  assert.equal(hrs(d), '08:25');
+  assert.equal(d.blocks.length, 3);
+});
+
+test('check-out and back in within 5 minutes counts as continuous', () => {
+  const d = day([['08:00', '10:00'], ['10:03', '13:15'], ['14:15', '17:00']]);
+  assert.equal(d.blocks.length, 2);
+  assert.equal(hrs(d), '08:00');
+});
+
+test('forgot to check out on a past day: assumed 18:30', () => {
+  const d = day([['08:00', null]]);
+  assert.equal(hrs(d), '09:30');
+  assert.equal(d.blocks[0].estOut, true);
+});
+
+test('day not started yet is estimated at 09:00-13:15 + 14:15-18:30 = 8:30', () => {
+  const d = day([], { isFuture: true });
+  assert.equal(d.kind, 'estimate');
+  assert.equal(hrs(d), '08:30');
+});
+
+test('past weekday with no rows is absent, 0h', () => {
+  const d = day([]);
+  assert.equal(d.kind, 'absent');
+  assert.equal(d.hours, 0);
+});
+
+test('full-day leave counts 8:00', () => {
+  const d = day([], { timeOffHours: 8 });
+  assert.equal(d.kind, 'leave');
+  assert.equal(hrs(d), '08:00');
+});
+
+test('half-day leave in the afternoon adds 14:30-18:30', () => {
+  const d = day([['08:30', '13:00']], { timeOffHours: 4 });
+  assert.equal(hrs(d), '08:30');
+});
+
+function week(perDay, todayIndex, now) {
+  return computeWeek(perDay.map((p, i) => ({
+    date: `2026-11-${16 + i}`, weekday: i, intervals: iv(p),
+    isToday: i === todayIndex, isFuture: i > todayIndex,
+  })), null, now == null ? null : toMin(now));
+}
+const empty = () => [[], [], [], [], [], [], []];
+
+test('standard week: Friday leave falls at 16:00', () => {
+  const w = week(empty(), 0);
+  assert.equal(fmt(w.fridayLeave), '16:00');
+  assert.equal(fmt(w.projected), '40:00');
+});
+
+test('extra hours earlier in the week: Friday never before 16:00', () => {
+  const long = [['08:30', '13:15'], ['14:15', '18:30']]; // 9:00
+  const w = week([long, long, long, long, [], [], []], 4);
+  assert.equal(fmt(w.fridayLeave), '16:00');
+  assert.equal(fmt(w.worked), '36:00');
+  assert.equal(fmt(w.remaining), '04:00');
+});
+
+test('short week pushes Friday later, capped at 18:30 with a shortfall', () => {
+  const short = [['09:00', '13:15'], ['14:15', '16:00']]; // 6:00
+  const w = week([short, short, short, short, [], [], []], 4);
+  assert.equal(fmt(w.fridayLeave), '18:30');
+  assert.equal(fmt(w.shortfall), '07:30');
+});
+
+test('Friday leave lands between 16:00 and 18:30 when the week is slightly short', () => {
+  const d = [['09:00', '13:15'], ['14:15', '18:00']]; // 8:00
+  const w = week([d, d, d, d, [], [], []], 3);
+  // need 8h Friday: 09:00-13:15 (4:15) + 3:45 from 14:15 -> 18:00
+  assert.equal(fmt(w.fridayLeave), '18:00');
+});
+
+test('today, out for lunch: counts the morning and estimates 8h at 17:45', () => {
+  const w = week([[['08:00', '12:30']]], 0);
+  assert.equal(fmt(w.worked), '04:30');
+  assert.equal(fmt(w.todayLeaveAt), '17:45');
+});
+
+test('today, still checked in: time in progress shown separately', () => {
+  const w = week([[['08:00', null]]], 0, '11:00');
+  assert.equal(fmt(w.worked), '00:00');
+  assert.equal(fmt(w.inProgress), '03:00');
+  // 08:00-13:15 (5:15) + 2:45 from 14:15 -> 17:00
+  assert.equal(fmt(w.todayLeaveAt), '17:00');
+});
+
+test('today, back from lunch and checked in: leave-at uses the open block', () => {
+  const w = week([[['08:00', '12:45'], ['13:30', null]]], 0, '15:00');
+  assert.equal(fmt(w.worked), '04:45');
+  assert.equal(fmt(w.inProgress), '00:45'); // only 14:15-15:00 counts
+  assert.equal(fmt(w.todayLeaveAt), '17:30');
+});
+
+// ---- day types, casual leave, core hours, planner
+
+const { casualErrors, computeWeek: cw } = require('../src/calc.js');
+const dayOv = (pairs, ov, extra = {}) =>
+  buildDay({ date: '2026-11-16', weekday: 0, intervals: iv(pairs), isToday: false, isFuture: false, ...extra }, R, ov);
+const c = (a, b) => ({ in: toMin(a), out: toMin(b) });
+
+test('half day (leave or WFH) adds 4h; full day adds 8h', () => {
+  assert.equal(hrs(dayOv([['09:00', '13:15']], { dayType: 'half-pm' })), '08:15');
+  assert.equal(hrs(dayOv([], { dayType: 'full' })), '08:00');
+});
+
+test('future half day estimates only the half being worked', () => {
+  const am = dayOv([], { dayType: 'half-am' }, { isFuture: true });
+  assert.equal(am.blocks.length, 1);
+  assert.equal(fmt(am.blocks[0].in), '14:15');
+  assert.equal(hrs(am), '08:15');
+});
+
+test('casual leave: 15-minute steps, 30 min to 2h, within core hours', () => {
+  assert.deepEqual(casualErrors(c('09:00', '10:00'), 0, R), []);
+  assert.deepEqual(casualErrors(c('15:00', '17:00'), 0, R), []);
+  assert.match(casualErrors(c('09:00', '09:15'), 0, R).join(), /Minimum/);
+  assert.match(casualErrors(c('09:00', '11:15'), 0, R).join(), /Maximum/);
+  assert.match(casualErrors(c('09:10', '10:10'), 0, R).join(), /15-minute/);
+  assert.match(casualErrors(c('12:30', '13:30'), 0, R).join(), /core hours/);
+  assert.match(casualErrors(c('15:00', '17:00'), 4, R).join(), /core hours/); // Friday core ends 16:00
+  assert.deepEqual(casualErrors(c('15:00', '16:00'), 4, R), []);
+});
+
+test('casual leave in the morning: arrive at 10:00 and still get the hour', () => {
+  const d = dayOv([['10:00', '13:15'], ['14:15', '18:30']], { casual: { in: '09:00', out: '10:00' } });
+  assert.equal(hrs(d), '08:30');
+  assert.deepEqual(d.gaps, []);
+});
+
+test('invalid casual leave is not counted and the gap is flagged', () => {
+  const d = dayOv([['09:20', '13:15'], ['14:15', '18:30']], { casual: { in: '09:00', out: '09:20' } });
+  assert.ok(d.casualErrors.length);
+  assert.equal(hrs(d), '08:10');
+  assert.deepEqual(d.gaps.map(([a, b]) => fmt(a) + '-' + fmt(b)), ['09:00-09:20']);
+});
+
+test('core hours: late arrival and early lunch return are flagged', () => {
+  const d = dayOv([['09:30', '12:30'], ['15:15', '18:00']]);
+  assert.deepEqual(d.gaps.map(([a, b]) => fmt(a) + '-' + fmt(b)), ['09:00-09:30', '12:30-12:45', '15:00-15:15']);
+});
+
+test('leave today at never earlier than end of core hours (17:00)', () => {
+  // 07:30-13:15 = 5:45; 8h would be 16:30, but core hours end 17:00
+  const w = week([[['07:30', '13:15']]], 0);
+  assert.equal(fmt(w.todayLeaveAt), '17:00');
+});
+
+test('casual leave at the end of core hours lets you leave earlier', () => {
+  const w = cw([{ date: '2026-11-16', weekday: 0, intervals: iv([['07:30', '13:15']]), isToday: true, isFuture: false }],
+    null, null, { '2026-11-16': { casual: { in: '16:00', out: '17:00' } } });
+  // 5:45 + casual 1:00 -> need 1:15 after 14:15 = 15:30, but must stay until casual starts (16:00)
+  assert.equal(fmt(w.todayLeaveAt), '16:00');
+});
+
+test('planner: planned times replace Odoo times and drive Friday', () => {
+  const inputs = [0, 1, 2, 3, 4, 5, 6].map((i) => ({
+    date: `2026-11-${16 + i}`, weekday: i, intervals: [], isToday: i === 0, isFuture: i > 0,
+  }));
+  const long = { intervals: iv([['08:00', '13:15'], ['14:15', '18:30']]) }; // 9:30
+  const w = cw(inputs, null, null, { '2026-11-16': long, '2026-11-17': long, '2026-11-18': long });
+  // 3 x 9:30 + Thu 8:30 = 37:00 -> Friday needs 3:00: 09:00-12:00? no: morning est 09:00-13:15 = 4:15 already, floor 16:00
+  assert.equal(fmt(w.fridayLeave), '16:00');
+  assert.equal(w.days[0].edited, true);
+});
+
+test('Friday casual leave 15:00-16:00 allows leaving at 15:00', () => {
+  const inputs = [0, 1, 2, 3, 4, 5, 6].map((i) => ({
+    date: `2026-11-${16 + i}`, weekday: i, intervals: [], isToday: i === 0, isFuture: i > 0,
+  }));
+  const w = cw(inputs, null, null, { '2026-11-20': { casual: { in: '15:00', out: '16:00' } } });
+  assert.equal(fmt(w.fridayLeave), '15:00');
+});
+
+test('approved casual leave in Odoo is not added again (already in check-out times)', () => {
+  // left at 16:00 with approved casual 16:00-17:00: Odoo shows check-out 17:00 and time_off_hours 1
+  const d = dayOv([['09:00', '13:15'], ['14:15', '17:00']], null, { timeOffHours: 1 });
+  assert.equal(d.dayType, 'normal');
+  assert.equal(d.odooCasual, 60);
+  assert.equal(hrs(d), '07:00');
+});
+
+test('casual leave entered in the plugin and already in Odoo times counts once', () => {
+  const d = dayOv([['09:00', '13:15'], ['14:15', '17:00']], { casual: { in: '16:00', out: '17:00' } }, { timeOffHours: 1 });
+  assert.equal(hrs(d), '07:00');
+  assert.equal(d.casual.inOdoo, true);
+});
+
+test('half day already reflected in Odoo times counts once', () => {
+  // afternoon off approved; Odoo shows an afternoon row 14:30-18:30
+  const d = dayOv([['08:30', '13:15'], ['14:30', '18:30']], { dayType: 'half-pm' });
+  assert.equal(hrs(d), '08:45');
+  assert.equal(d.leaveBlocks[0].inOdoo, true);
+});
+
+test('half day from Odoo time_off_hours plus matching times counts once', () => {
+  const d = dayOv([['14:30', '18:30']], null, { timeOffHours: 4 });
+  assert.equal(d.dayType, 'half-am');
+  assert.equal(hrs(d), '08:00');
+});
+
+// ---- time off from Odoo (hr.leave)
+
+const L = (a, b, state = 'validate', name = 'Casual Leave') => ({ in: toMin(a), out: toMin(b), state, name });
+
+test('approved casual leave from Odoo counts at its exact time, once', () => {
+  // left 16:00 with approved casual 16:00-17:00; Odoo also extended check-out to 17:00
+  const d = dayOv([['09:00', '13:15'], ['14:15', '17:00']], null, { timeOffHours: 1, leaves: [L('16:00', '17:00')] });
+  assert.equal(d.odooCasual, 0);
+  assert.equal(hrs(d), '07:00');
+  // same leave, check-out not extended: still 07:00
+  const d2 = dayOv([['09:00', '13:15'], ['14:15', '16:00']], null, { timeOffHours: 1, leaves: [L('16:00', '17:00')] });
+  assert.equal(hrs(d2), '07:00');
+});
+
+test('morning casual leave from Odoo covers a late arrival', () => {
+  const d = dayOv([['10:00', '13:15'], ['14:15', '18:30']], null, { leaves: [L('09:00', '10:00')] });
+  assert.equal(hrs(d), '08:30');
+  assert.deepEqual(d.gaps, []);
+});
+
+test('pending (requested) leave counts by default, flagged as pending', () => {
+  const d = dayOv([['10:00', '13:15'], ['14:15', '18:30']], null, { leaves: [L('09:00', '10:00', 'confirm')] });
+  assert.equal(hrs(d), '08:30');
+  assert.equal(d.odooLeaves[0].pending, true);
+});
+
+test('pending leave is listed but not counted when "count pending" is off', () => {
+  const Roff = compileRules({ countPending: false });
+  const d = buildDay({ date: '2026-11-16', weekday: 0, intervals: iv([['10:00', '13:15'], ['14:15', '18:30']]),
+    leaves: [L('09:00', '10:00', 'confirm')] }, Roff);
+  assert.equal(d.pendingLeaves.length, 1);
+  assert.equal(hrs(d), '07:30');
+});
+
+test('pending 2-day WFH request (sample from Odoo) counts Thu and Fri as full days', () => {
+  globalThis.location = { origin: '' };
+  require('../src/odoo.js');
+  const O = globalThis.HorarioOdoo;
+  const leaves = [{ id: 217375, display_name: 'Working from home (Voluntary): 2 days',
+    date_from: '2026-11-19 05:30:00', date_to: '2026-11-20 16:30:00',
+    holiday_status_id: [13, 'Working from home (Voluntary)'], state: 'confirm' }];
+  const inputs = O.toWeekInputs([], '2026-11-16', 'Europe/Nicosia', leaves).map((d, i) => ({ ...d, isToday: i === 0, isFuture: i > 0 }));
+  const w = cw(inputs);
+  const [thu, fri] = [w.days[3], w.days[4]];
+  assert.equal(thu.dayType, 'full');
+  assert.equal(thu.dayTypePending, true);
+  assert.equal(fmt(thu.hours), '08:00');
+  assert.equal(fri.dayType, 'full');
+  assert.equal(fmt(w.projected), '41:30'); // Mon-Wed estimated 8:30 each + 2 x 8:00
+});
+
+test('Odoo full-day and half-day leaves become day types', () => {
+  const full = dayOv([], null, { leaves: [L('00:00', '24:00', 'validate', 'Annual Leave')] });
+  assert.equal(full.dayType, 'full');
+  assert.equal(hrs(full), '08:00');
+  const pm = dayOv([['08:30', '13:15']], null, { leaves: [L('13:00', '17:00', 'validate', 'Annual Leave')] });
+  assert.equal(pm.dayType, 'half-pm');
+  assert.equal(hrs(pm), '08:45');
+});
+
+test('approved Friday leave at the end of core hours lets you leave earlier', () => {
+  const inputs = [0, 1, 2, 3, 4, 5, 6].map((i) => ({
+    date: `2026-11-${16 + i}`, weekday: i, intervals: [], isToday: i === 0, isFuture: i > 0,
+    leaves: i === 4 ? [L('15:00', '16:00')] : [],
+  }));
+  assert.equal(fmt(cw(inputs).fridayLeave), '15:00');
+});
+
+test('hr.leave UTC datetimes are split into local per-day ranges', () => {
+  globalThis.location = { origin: '' };
+  require('../src/odoo.js');
+  const O = globalThis.HorarioOdoo;
+  const rows = [];
+  const leaves = [
+    { date_from: '2026-11-16 14:00:00', date_to: '2026-11-16 15:00:00', state: 'validate', holiday_status_id: [3, 'Casual Leave'] },
+    { date_from: '2026-11-18 06:00:00', date_to: '2026-11-19 15:00:00', state: 'validate', holiday_status_id: [1, 'Annual Leave'] },
+  ];
+  const inputs = O.toWeekInputs(rows, '2026-11-16', 'Europe/Nicosia', leaves);
+  assert.deepEqual(inputs[0].leaves.map((l) => [fmt(l.in), fmt(l.out), l.name]), [['16:00', '17:00', 'Casual Leave']]);
+  assert.deepEqual(inputs[2].leaves.map((l) => [fmt(l.in), fmt(l.out)]), [['08:00', '24:00']]);
+  assert.deepEqual(inputs[3].leaves.map((l) => [fmt(l.in), fmt(l.out)]), [['00:00', '17:00']]);
+  assert.equal(inputs[1].leaves.length, 0);
+  // no hr.leave access -> falls back to time_off_hours
+  assert.equal(O.toWeekInputs(rows, '2026-11-16', 'Europe/Nicosia', null)[0].leaves, undefined);
+});
+
+test('multi-day leave over a weekend into next week: partial days, weekend skipped', () => {
+  globalThis.location = { origin: '' };
+  require('../src/odoo.js');
+  const O = globalThis.HorarioOdoo;
+  // Thu 19 Nov 13:00 -> Tue 24 Nov 11:00 local (UTC+2)
+  const leaves = [{ date_from: '2026-11-19 11:00:00', date_to: '2026-11-24 09:00:00',
+    holiday_status_id: [1, 'Annual Leave'], state: 'validate' }];
+  const mk = (monday) => O.toWeekInputs([], monday, 'Europe/Nicosia', leaves)
+    .map((d) => ({ ...d, isToday: false, isFuture: true }));
+
+  const w1 = cw(mk('2026-11-16'));
+  assert.equal(w1.days[3].dayType, 'half-pm'); // Thursday: afternoon only
+  assert.equal(w1.days[4].dayType, 'full');    // Friday
+  assert.equal(w1.days[5].kind, 'off');        // Saturday not counted
+  assert.equal(w1.days[6].hours, 0);           // Sunday not counted
+
+  const w2 = cw(mk('2026-11-23'));
+  assert.equal(w2.days[0].dayType, 'full');    // Monday
+  assert.equal(w2.days[1].dayType, 'half-am'); // Tuesday: morning only (07:30-11:00)
+  assert.equal(w2.days[2].dayType, 'normal');
+});
+
+test('public holiday (time off in Odoo, no leave request) still counts', () => {
+  const d = dayOv([], null, { timeOffHours: 8, leaves: [] });
+  assert.equal(d.dayType, 'full');
+  assert.equal(hrs(d), '08:00');
+});
+
+test('half-day WFH from Odoo (summer time, UTC+3) is an afternoon off', () => {
+  const O = globalThis.HorarioOdoo;
+  const leaves = [{ id: 214438, display_name: 'Working from home (Voluntary): 0.5 days',
+    date_from: '2026-10-21 11:15:00', date_to: '2026-10-21 15:30:00',
+    holiday_status_id: [13, 'Working from home (Voluntary)'], state: 'validate' }];
+  const inputs = O.toWeekInputs([], '2026-10-19', 'Europe/Nicosia', leaves);
+  assert.deepEqual(inputs[2].leaves.map((l) => [fmt(l.in), fmt(l.out)]), [['14:15', '18:30']]);
+  const d = buildDay({ ...inputs[2], intervals: iv([['08:00', '13:15']]) }, R);
+  assert.equal(d.dayType, 'half-pm');
+  assert.equal(hrs(d), '09:15'); // 08:00-13:15 + afternoon off 4h
+});
+
+test('morning half day 07:30-13:15 is a half day, not a full day', () => {
+  const d = dayOv([['14:15', '18:30']], null, { leaves: [L('07:30', '13:15', 'validate', 'WFH')] });
+  assert.equal(d.dayType, 'half-am');
+  assert.equal(hrs(d), '08:15');
+});
+
+test('2h casual leave stays casual, not a half day', () => {
+  const d = dayOv([['11:00', '13:15'], ['14:15', '18:30']], null, { leaves: [L('09:00', '11:00')] });
+  assert.equal(d.dayType, 'normal');
+  assert.equal(d.odooLeaves.length, 1);
+  assert.equal(hrs(d), '08:30');
+});

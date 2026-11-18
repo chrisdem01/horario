@@ -1,0 +1,9 @@
+{
+  "name": "horario-extension",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test test/calc.test.js",
+    "build": "sh build.sh"
+  }
+}
