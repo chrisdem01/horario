@@ -36,5 +36,5 @@ Browser extension (Manifest V3, Chromium + Firefox) that adds an hours panel to 
 
 - Run `npm test` after any change to rules; add a test for every rule or Odoo data case.
 - Typing in the shadow DOM must not leak to Odoo: key events are stopped at the shadow root.
-- Every user-visible change gets a line under `## [Unreleased]` in CHANGELOG.md.
-- Releases follow RELEASING.md exactly (version in `manifest.json`, changelog section, tag `vX.Y.Z`, GitHub Actions publishes the zips).
+- Every user-visible change gets a line under `## [Unreleased]` in CHANGELOG.md, under the heading that matches it (`Breaking` = major, `Added`/`Changed`/`Removed` = minor, anything else = patch). The heading decides the next version, so choose it carefully.
+- Releases are automatic on merge to `main` (`.github/workflows/auto-release.yml` + `scripts/release.js`); see RELEASING.md. Don't bump `manifest.json` version, tag, or build release zips by hand in pull requests. When asked to "make a release", get the change merged to `main` with changelog entries; `node scripts/release.js --dry-run` shows what will be released.

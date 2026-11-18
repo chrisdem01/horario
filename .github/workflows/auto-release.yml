@@ -1,0 +1,61 @@
+name: Auto release
+
+# On every push to main (e.g. a merged pull request): if CHANGELOG.md has entries under
+# "## [Unreleased]", pick the next version, update manifest.json and CHANGELOG.md, commit,
+# tag and publish a GitHub release with both zips. See RELEASING.md and scripts/release.js.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main          # latest main, including any release commit from a previous run
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Prepare release from CHANGELOG.md
+        id: prep
+        run: |
+          VERSION=$(node scripts/release.js)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ -z "$VERSION" ]; then echo "Nothing under [Unreleased]; no release."; else echo "Releasing $VERSION"; cat notes.md; fi
+
+      - name: Test and build
+        if: steps.prep.outputs.version != ''
+        run: |
+          npm test
+          sh build.sh
+
+      - name: Commit, tag and publish
+        if: steps.prep.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.prep.outputs.version }}
+        run: |
+          if git rev-parse "v$VERSION" >/dev/null 2>&1; then
+            echo "::error::Tag v$VERSION already exists"; exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add manifest.json CHANGELOG.md
+          git commit -m "Release v$VERSION"
+          git tag "v$VERSION"
+          git push origin main "v$VERSION"
+          gh release create "v$VERSION" \
+            "dist/horario-chromium-$VERSION.zip" \
+            "dist/horario-firefox-$VERSION.zip" \
+            --title "Horario $VERSION" \
+            --notes-file notes.md

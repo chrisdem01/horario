@@ -1,6 +1,7 @@
 name: Release
 
-# Publishes a GitHub release with both zips when a version tag (vX.Y.Z) is pushed. See RELEASING.md.
+# Manual fallback: publishes a release when someone pushes a version tag (vX.Y.Z) by hand.
+# Normally releases are made by auto-release.yml on merge. See RELEASING.md.
 on:
   push:
     tags: ['v*.*.*']
