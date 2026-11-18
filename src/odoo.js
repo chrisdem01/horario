@@ -124,7 +124,7 @@
       kwargs: {
         specification: {
           date: {}, day: {}, check_in: {}, check_out: {},
-          total_hours_worked: {}, in_work_hours: {}, time_off_hours: {}, is_absent: {},
+          in_work_hours: {}, time_off_hours: {}, is_absent: {},
         },
         offset: 0,
         order: 'date ASC',
@@ -157,7 +157,6 @@
         isFuture: date > today,
         timeOffHours: Math.max(0, ...dayRows.map((r) => Number(r.time_off_hours) || 0)),
         leaves: leaveDays ? (leaveDays[date] || []) : undefined,
-        odooHours: dayRows.length ? dayRows.reduce((a, r) => a + (Number(r.total_hours_worked) || 0), 0) : null,
       });
     }
     return out;

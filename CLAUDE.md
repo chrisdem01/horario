@@ -17,6 +17,7 @@ Browser extension (Manifest V3, Chromium + Firefox) that adds an hours panel to 
 - Core hours 09:00–12:45 and 15:00–17:00 (Friday 15:00–16:00). "Leave at" times never before core end unless leave covers it.
 - Casual leave: 15-minute steps, 0:30–2:00, one continuous block per day, inside core hours.
 - Half/full day leave or WFH are time ranges (09:00–13:00, 14:30–18:30), merged with presence. No 8h cap per day: early office time plus a half day WFH can exceed 8h.
+- Planner locks: check-ins/check-outs recorded in Odoo can't be changed or removed. Time off from Odoo can't be changed; new times start at 14:15 after a morning off, end by 13:15 after an afternoon off, and can't be added on a full day off.
 - Leave of any kind must never be counted twice: everything is merged as time ranges before counting.
 
 ## Odoo data (learned from real responses)

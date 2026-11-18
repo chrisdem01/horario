@@ -4,8 +4,8 @@ A browser extension for Chromium browsers (Chrome, Edge, Brave) and Firefox. It 
 
 - hours worked so far this week
 - time left to 40h
-- the time you can leave on Friday
-- the time to leave today to make 8h
+- the earliest time you can finish on Friday
+- the earliest time you can finish today to make 8h
 
 It uses the same rules as the old MRL FRS timesheet app:
 
@@ -13,7 +13,7 @@ It uses the same rules as the old MRL FRS timesheet app:
 |---|---|
 | Counted time | 07:30–13:15 and 14:15–18:30. 13:15–14:15 never counts. Time outside these windows is *Excess*. |
 | Core hours | 09:00–12:45 and 15:00–17:00 (Friday 15:00–16:00). Any time not covered is flagged. |
-| Leave today at | when you reach 8h, but not before core hours end |
+| Earliest finish today | when you reach 8h, but not before core hours end |
 | Friday | earliest time that brings the week to 40h, not before 16:00 |
 | Half day leave / WFH | 4h (09:00–13:00 or 14:30–18:30), merged with check-in times so it never counts twice |
 | Full day leave / WFH | 8h |
@@ -26,9 +26,13 @@ The rules are in `src/calc.js` (`DEFAULT_RULES`).
 ## Planning
 
 Click any day in the panel to change it. Changes are saved only in your browser; Odoo is never changed.
-- **Times:** edit or add check-in/check-out times. Leave a check-out empty and it is calculated.
-- **Day type:** set a half or full day of leave or WFH.
-- **Casual leave:** add a casual leave range.
+- **Times:** add check-in/check-out times. Leave a check-out empty and it is calculated. Times you checked in and out at in Odoo are locked: they can't be changed or removed. A check-in that is still open can get its check-out.
+- **Day type:** set a half or full day of leave or WFH, unless Odoo already has time off that day. Only possible choices are listed: if you checked in this morning you can't take the morning off, and the same for the afternoon. Time off from Odoo is locked, and new times stay in the part of the day you work: after a morning off they start at 14:15, after an afternoon off they end by 13:15, and on a full day off none can be added.
+- **Casual leave:** choose a start time and a length. Only valid choices are offered, and it can't be placed on a part of the day that is already time off in Odoo.
+
+Approved time off from Odoo is final: the day is tinted green with a lock and an "Approved" label. A full approved day has nothing left to plan. Requested leave that is not approved yet keeps a dashed outline.
+
+Your changes are marked "what-if" because they only change what the panel shows. Durations are written like `6h 19m`, clock times like `17:00`.
 
 "Reset to Odoo" undoes one day; "Reset week" undoes the whole week.
 
@@ -55,6 +59,8 @@ Download the zips for the version you want from the repository's **Releases** pa
 npm test       # rule tests (Node 18+)
 ./build.sh     # package for both browsers into dist/
 ```
+
+To see the panel without an Odoo account, open `preview/index.html` in a browser. It runs the real code against sample data for the current week.
 
 - What changed in each version: [CHANGELOG.md](CHANGELOG.md)
 - How to publish a new version: [RELEASING.md](RELEASING.md)

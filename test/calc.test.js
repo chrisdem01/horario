@@ -1,7 +1,7 @@
 // Run with: npm test
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { computeWeek, buildDay, compileRules, toMin, fmt } = require('../src/calc.js');
+const { computeWeek, buildDay, compileRules, toMin, fmt, fmtDur, casualStarts, casualLengths } = require('../src/calc.js');
 
 const R = compileRules();
 // pairs: [['08:00','12:30'], ['13:15', null]] -> one Odoo row each
@@ -236,7 +236,9 @@ test('casual leave entered in the plugin and already in Odoo times counts once',
 
 test('half day already reflected in Odoo times counts once', () => {
   // afternoon off approved; Odoo shows an afternoon row 14:30-18:30
-  const d = dayOv([['08:30', '13:15'], ['14:30', '18:30']], { dayType: 'half-pm' });
+  const d = dayOv([['08:30', '13:15'], ['14:30', '18:30']], null,
+    { leaves: [{ in: toMin('14:15'), out: toMin('18:30'), state: 'validate', name: 'Annual Leave' }] });
+  assert.equal(d.dayType, 'half-pm');
   assert.equal(hrs(d), '08:45');
   assert.equal(d.leaveBlocks[0].inOdoo, true);
 });
@@ -384,4 +386,228 @@ test('2h casual leave stays casual, not a half day', () => {
   assert.equal(d.dayType, 'normal');
   assert.equal(d.odooLeaves.length, 1);
   assert.equal(hrs(d), '08:30');
+});
+
+// ---- planner limits: recorded check-ins and time off from Odoo can't be changed
+
+const ODOO_MORNING_OFF = [L('07:30', '13:15', 'validate', 'Annual Leave')];
+const ODOO_AFTERNOON_OFF = [L('14:15', '18:30', 'validate', 'Annual Leave')];
+
+test('planner: check-ins recorded in Odoo cannot be removed', () => {
+  const rec = [['08:00', '12:00'], ['13:00', '17:00']];
+  const plain = dayOv(rec, null);
+  const d = dayOv(rec, { intervals: [] }); // user deleted every row
+  assert.equal(hrs(d), hrs(plain));
+  assert.equal(d.editIntervals.length, 2);
+  assert.ok(d.editIntervals.every((x) => x.inFixed && x.fixed));
+});
+
+test('planner: a recorded check-in or check-out cannot be moved', () => {
+  const d = dayOv([['08:00', '12:00']], { intervals: [c('09:30', '11:00')] });
+  // the recorded 08:00-12:00 stays, so nothing is lost
+  assert.equal(fmt(d.blocks[0].in), '08:00');
+  assert.equal(fmt(d.blocks[0].out), '12:00');
+  assert.equal(hrs(d), '04:00');
+});
+
+test('planner: you can still add time and set the check-out of an open check-in', () => {
+  const d = dayOv([['08:00', null]], { intervals: [c('08:00', '16:00')] }, { isToday: true });
+  assert.equal(d.editIntervals[0].inFixed, true);
+  assert.notEqual(d.editIntervals[0].fixed, true);
+  assert.equal(fmt(d.blocks[0].out), '16:00');
+  const more = dayOv([['08:00', '12:00']], { intervals: [c('08:00', '12:00'), c('13:00', '17:00')] });
+  assert.equal(hrs(more), '07:00'); // 4:00 + 13:00-13:15 + 14:15-17:00
+});
+
+test('time off from Odoo: day type cannot be changed in the planner', () => {
+  const d = dayOv([], { dayType: 'full' }, { leaves: ODOO_MORNING_OFF });
+  assert.equal(d.dayType, 'half-am');
+  assert.equal(d.dayTypeSource, 'odoo');
+  assert.equal(d.leaveLocked, true);
+  const none = dayOv([], { dayType: 'normal' }, { leaves: ODOO_MORNING_OFF });
+  assert.equal(none.dayType, 'half-am');
+  assert.equal(none.edited, false);
+});
+
+test('without time off from Odoo the day type is still yours to set', () => {
+  const d = dayOv([], { dayType: 'half-am' });
+  assert.equal(d.dayType, 'half-am');
+  assert.equal(d.leaveLocked, false);
+  assert.equal(d.limits, null);
+});
+
+test('morning off from Odoo: added times start at 14:15, nothing can be added before', () => {
+  const d = dayOv([], { intervals: [c('08:00', '12:00'), c('14:00', '18:00')] }, { leaves: ODOO_MORNING_OFF });
+  assert.deepEqual(d.limits, { from: toMin('14:15') });
+  const kept = d.editIntervals.filter((x) => x.out > x.in);
+  assert.equal(kept.length, 1);
+  assert.equal(fmt(kept[0].in), '14:15');
+  assert.equal(fmt(kept[0].out), '18:00');
+  // 4h morning off + 14:15-18:00 (3:45)
+  assert.equal(hrs(d), '07:45');
+});
+
+test('afternoon off from Odoo: added times end by 13:15, nothing can be added after', () => {
+  const d = dayOv([], { intervals: [c('10:00', '12:00'), c('14:00', '18:00')] }, { leaves: ODOO_AFTERNOON_OFF });
+  assert.deepEqual(d.limits, { to: toMin('13:15') });
+  // 10:00-12:00 (2h) + afternoon off 14:30-18:30 (4h); the 14:00-18:00 addition is cut to nothing
+  assert.equal(hrs(d), '06:00');
+  const late = dayOv([], { intervals: [c('08:00', '17:00')] }, { leaves: ODOO_AFTERNOON_OFF });
+  assert.equal(fmt(late.editIntervals[0].out), '13:15');
+});
+
+test('full day off from Odoo: no times can be added', () => {
+  const d = dayOv([], { intervals: [c('09:00', '17:00')] }, { leaves: [L('07:30', '18:30', 'validate', 'Annual Leave')] });
+  assert.equal(d.dayType, 'full');
+  assert.equal(d.editIntervals.length, 0);
+  assert.equal(hrs(d), '08:00');
+});
+
+test('pending time off from Odoo locks the day too; switched off, it does not', () => {
+  const pending = [L('07:30', '13:15', 'confirm', 'Annual Leave')];
+  assert.equal(dayOv([], null, { leaves: pending }).leaveLocked, true);
+  const off = buildDay({ date: '2026-11-16', weekday: 0, intervals: [], isToday: false, isFuture: false, leaves: pending },
+    compileRules({ countPending: false }), { dayType: 'half-pm' });
+  assert.equal(off.leaveLocked, false);
+  assert.equal(off.dayType, 'half-pm');
+});
+
+test('afternoon off from Odoo: a missing check-out is assumed at 13:15, not 18:30', () => {
+  const d = dayOv([['08:00', null]], null, { leaves: ODOO_AFTERNOON_OFF, isToday: true });
+  assert.equal(fmt(d.blocks[0].out), '13:15');
+});
+
+test('casual leave cannot be added on the part of the day that is time off in Odoo', () => {
+  const am = dayOv([], { casual: { in: '10:00', out: '11:00' } }, { leaves: ODOO_MORNING_OFF });
+  assert.ok(am.casualErrors.length > 0);
+  assert.equal(am.casual, null);
+  const pm = dayOv([], { casual: { in: '15:00', out: '16:00' } }, { leaves: ODOO_MORNING_OFF });
+  assert.deepEqual(pm.casualErrors, []);
+  const full = dayOv([], { casual: { in: '15:00', out: '16:00' } }, { leaves: [L('07:30', '18:30', 'validate', 'Annual Leave')] });
+  assert.ok(full.casualErrors.length > 0);
+});
+
+test('Friday with the afternoon off in Odoo: leaving time stays in the morning', () => {
+  const long = [['08:30', '13:15'], ['14:15', '18:30']]; // 9:00 a day
+  const inputs = [0, 1, 2, 3, 4, 5, 6].map((i) => ({
+    date: `2026-11-${16 + i}`, weekday: i, intervals: i < 4 ? iv(long) : [], isToday: false, isFuture: i >= 4,
+    leaves: i === 4 ? ODOO_AFTERNOON_OFF : undefined,
+  }));
+  const w = computeWeek(inputs, null, null, null);
+  assert.ok(w.fridayLeave <= toMin('13:15'));
+});
+
+// ---- planner messages and choices
+
+test('durations are written as hours and minutes, not like a clock time', () => {
+  assert.equal(fmtDur(toMin('17:30')), '17h 30m');
+  assert.equal(fmtDur(toMin('06:00')), '6h');
+  assert.equal(fmtDur(toMin('00:45')), '45m');
+  assert.equal(fmtDur(0), '0h');
+  assert.equal(fmtDur(-90), '-1h 30m');
+});
+
+test('planner says what it moved: morning off pushes an early arrival to 14:15', () => {
+  const d = dayOv([], { intervals: [c('08:00', '12:00'), c('14:00', '18:00')] }, { leaves: ODOO_MORNING_OFF });
+  assert.equal(d.editNotes.length, 2); // 08:00 and 14:00 both start too early
+  assert.match(d.editNotes[0], /morning is time off in Odoo/);
+  assert.match(d.editNotes[0], /08:00 was moved to 14:15/);
+  assert.match(d.editNotes[1], /14:00 was moved to 14:15/);
+});
+
+test('planner says what it moved: afternoon off cuts a late check-out to 13:15', () => {
+  const d = dayOv([], { intervals: [c('08:00', '17:00')] }, { leaves: ODOO_AFTERNOON_OFF });
+  assert.match(d.editNotes[0], /afternoon is time off in Odoo/);
+  assert.match(d.editNotes[0], /17:00 was moved to 13:15/);
+});
+
+test('planner says so when a full day off removes the times you added', () => {
+  const d = dayOv([], { intervals: [c('09:00', '17:00')] }, { leaves: [L('07:30', '18:30', 'validate', 'Annual Leave')] });
+  assert.match(d.editNotes[0], /whole day is time off in Odoo/);
+});
+
+test('no message when nothing had to change', () => {
+  assert.deepEqual(dayOv([['08:00', '12:00']], { intervals: [c('08:00', '12:00'), c('13:00', '17:00')] }).editNotes, []);
+  assert.deepEqual(dayOv([], { intervals: [c('15:00', '17:00')] }, { leaves: ODOO_MORNING_OFF }).editNotes, []);
+});
+
+test('casual leave choices: starts inside core hours, lengths that still fit', () => {
+  const starts = casualStarts(0, R).map(fmt);
+  assert.equal(starts[0], '09:00');
+  assert.ok(starts.includes('12:15') && !starts.includes('12:30')); // 12:15 + 0:30 = 12:45
+  assert.ok(starts.includes('16:30') && !starts.includes('16:45'));
+  assert.deepEqual(casualLengths(toMin('09:00'), 0, R).map(fmt), ['00:30', '00:45', '01:00', '01:15', '01:30', '01:45', '02:00']);
+  assert.deepEqual(casualLengths(toMin('12:00'), 0, R).map(fmt), ['00:30', '00:45']); // must end by 12:45
+  assert.deepEqual(casualLengths(toMin('13:00'), 0, R), []);
+});
+
+test('casual leave choices on Friday afternoon stop at 16:00', () => {
+  const starts = casualStarts(4, R).map(fmt);
+  assert.ok(starts.includes('15:30') && !starts.includes('15:45'));
+  assert.deepEqual(casualLengths(toMin('15:00'), 4, R).map(fmt), ['00:30', '00:45', '01:00']);
+});
+
+test('casual leave choices respect time off from Odoo', () => {
+  const am = casualStarts(0, R, { from: toMin('14:15') }).map(fmt);
+  assert.equal(am[0], '15:00'); // core afternoon starts at 15:00, after the 14:15 limit
+  const pm = casualStarts(0, R, { to: toMin('13:15') }).map(fmt);
+  assert.ok(pm.every((x) => x < '13:15'));
+  assert.deepEqual(casualStarts(0, R, { none: true }), []);
+});
+
+// ---- day types you can choose depend on what you recorded
+
+test('checked in this morning: morning off and full day off are not offered', () => {
+  const d = dayOv([['08:00', '12:00']], null);
+  assert.deepEqual(d.dayTypeChoices, ['normal', 'half-pm']);
+  assert.match(d.dayTypeNote, /Morning off and full day off aren't offered/);
+});
+
+test('in the office all day: no leave is offered', () => {
+  const d = dayOv([['08:00', '12:00'], ['13:00', '17:00']], null);
+  assert.deepEqual(d.dayTypeChoices, ['normal']);
+  assert.match(d.dayTypeNote, /morning and this afternoon/);
+});
+
+test('only came in the afternoon: afternoon off and full day are not offered, morning off is', () => {
+  const d = dayOv([['14:20', '18:00']], null);
+  assert.deepEqual(d.dayTypeChoices, ['normal', 'half-am']);
+});
+
+test('nothing recorded: every day type is offered', () => {
+  assert.deepEqual(dayOv([], null).dayTypeChoices, ['normal', 'half-am', 'half-pm', 'full']);
+  assert.equal(dayOv([], null).dayTypeNote, '');
+});
+
+test('still checked in today: the afternoon is only ruled out once it has started', () => {
+  const open = [['08:00', null]];
+  const early = buildDay({ date: '2026-11-16', weekday: 0, intervals: iv(open), isToday: true, isFuture: false }, R, null, toMin('11:00'));
+  assert.deepEqual(early.dayTypeChoices, ['normal', 'half-pm']);
+  const late = buildDay({ date: '2026-11-16', weekday: 0, intervals: iv(open), isToday: true, isFuture: false }, R, null, toMin('15:00'));
+  assert.deepEqual(late.dayTypeChoices, ['normal']);
+  // computeWeek passes the current time along
+  const inputs = [0, 1, 2, 3, 4, 5, 6].map((i) => ({
+    date: `2026-11-${16 + i}`, weekday: i, intervals: i === 0 ? iv(open) : [], isToday: i === 0, isFuture: i > 0,
+  }));
+  assert.deepEqual(computeWeek(inputs, null, toMin('15:00'), null).days[0].dayTypeChoices, ['normal']);
+});
+
+test('a leave chosen earlier is dropped when your check-ins rule it out', () => {
+  const d = dayOv([['08:00', '12:00']], { dayType: 'half-am' });
+  assert.equal(d.dayType, 'normal');
+  assert.equal(d.edited, false);
+  assert.match(d.editNotes[0], /Half day: morning off was removed/);
+  // a valid choice is kept
+  assert.equal(dayOv([['08:00', '12:00']], { dayType: 'half-pm' }).dayType, 'half-pm');
+});
+
+test('time off from Odoo is not affected by the check-in rule', () => {
+  const d = dayOv([['08:30', '13:15'], ['14:30', '18:30']], null, { leaves: ODOO_AFTERNOON_OFF });
+  assert.equal(d.dayType, 'half-pm');
+  assert.equal(d.leaveLocked, true);
+});
+
+test('weekends offer no leave', () => {
+  const d = buildDay({ date: '2026-11-21', weekday: 5, intervals: [], isToday: false, isFuture: true }, R, null);
+  assert.deepEqual(d.dayTypeChoices, ['normal']);
 });
