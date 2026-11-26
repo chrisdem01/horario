@@ -1,7 +1,7 @@
 // Run with: npm test
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { computeWeek, buildDay, compileRules, toMin, fmt, fmtDur, casualStarts, casualLengths } = require('../src/calc.js');
+const { computeWeek, buildDay, compileRules, toMin, fmt, fmtDur, casualStarts, casualLengths, weekSummary, isDayDone } = require('../src/calc.js');
 
 const R = compileRules();
 // pairs: [['08:00','12:30'], ['13:15', null]] -> one Odoo row each
@@ -84,7 +84,8 @@ test('half-day leave in the afternoon adds 14:30-18:30', () => {
 });
 
 function week(perDay, todayIndex, now) {
-  return computeWeek(perDay.map((p, i) => ({
+  const full = [...perDay, ...Array(Math.max(0, 7 - perDay.length)).fill([])]; // always Monday to Sunday
+  return computeWeek(full.map((p, i) => ({
     date: `2026-11-${16 + i}`, weekday: i, intervals: iv(p),
     isToday: i === todayIndex, isFuture: i > todayIndex,
   })), null, now == null ? null : toMin(now));
@@ -93,14 +94,14 @@ const empty = () => [[], [], [], [], [], [], []];
 
 test('standard week: Friday leave falls at 16:00', () => {
   const w = week(empty(), 0);
-  assert.equal(fmt(w.fridayLeave), '16:00');
+  assert.equal(fmt(w.finishAt), '16:00');
   assert.equal(fmt(w.projected), '40:00');
 });
 
 test('extra hours earlier in the week: Friday never before 16:00', () => {
   const long = [['08:30', '13:15'], ['14:15', '18:30']]; // 9:00
   const w = week([long, long, long, long, [], [], []], 4);
-  assert.equal(fmt(w.fridayLeave), '16:00');
+  assert.equal(fmt(w.finishAt), '16:00');
   assert.equal(fmt(w.worked), '36:00');
   assert.equal(fmt(w.remaining), '04:00');
 });
@@ -108,7 +109,7 @@ test('extra hours earlier in the week: Friday never before 16:00', () => {
 test('short week pushes Friday later, capped at 18:30 with a shortfall', () => {
   const short = [['09:00', '13:15'], ['14:15', '16:00']]; // 6:00
   const w = week([short, short, short, short, [], [], []], 4);
-  assert.equal(fmt(w.fridayLeave), '18:30');
+  assert.equal(fmt(w.finishAt), '18:30');
   assert.equal(fmt(w.shortfall), '07:30');
 });
 
@@ -116,7 +117,7 @@ test('Friday leave lands between 16:00 and 18:30 when the week is slightly short
   const d = [['09:00', '13:15'], ['14:15', '18:00']]; // 8:00
   const w = week([d, d, d, d, [], [], []], 3);
   // need 8h Friday: 09:00-13:15 (4:15) + 3:45 from 14:15 -> 18:00
-  assert.equal(fmt(w.fridayLeave), '18:00');
+  assert.equal(fmt(w.finishAt), '18:00');
 });
 
 test('today, out for lunch: counts the morning and estimates 8h at 17:45', () => {
@@ -195,8 +196,10 @@ test('leave today at never earlier than end of core hours (17:00)', () => {
 });
 
 test('casual leave at the end of core hours lets you leave earlier', () => {
-  const w = cw([{ date: '2026-11-16', weekday: 0, intervals: iv([['07:30', '13:15']]), isToday: true, isFuture: false }],
-    null, null, { '2026-11-16': { casual: { in: '16:00', out: '17:00' } } });
+  const inputs = [0, 1, 2, 3, 4, 5, 6].map((i) => ({
+    date: `2026-11-${16 + i}`, weekday: i, intervals: i === 0 ? iv([['07:30', '13:15']]) : [], isToday: i === 0, isFuture: i > 0,
+  }));
+  const w = cw(inputs, null, null, { '2026-11-16': { casual: { in: '16:00', out: '17:00' } } });
   // 5:45 + casual 1:00 -> need 1:15 after 14:15 = 15:30, but must stay until casual starts (16:00)
   assert.equal(fmt(w.todayLeaveAt), '16:00');
 });
@@ -208,7 +211,7 @@ test('planner: planned times replace Odoo times and drive Friday', () => {
   const long = { intervals: iv([['08:00', '13:15'], ['14:15', '18:30']]) }; // 9:30
   const w = cw(inputs, null, null, { '2026-11-16': long, '2026-11-17': long, '2026-11-18': long });
   // 3 x 9:30 + Thu 8:30 = 37:00 -> Friday needs 3:00: 09:00-12:00? no: morning est 09:00-13:15 = 4:15 already, floor 16:00
-  assert.equal(fmt(w.fridayLeave), '16:00');
+  assert.equal(fmt(w.finishAt), '16:00');
   assert.equal(w.days[0].edited, true);
 });
 
@@ -217,7 +220,7 @@ test('Friday casual leave 15:00-16:00 allows leaving at 15:00', () => {
     date: `2026-11-${16 + i}`, weekday: i, intervals: [], isToday: i === 0, isFuture: i > 0,
   }));
   const w = cw(inputs, null, null, { '2026-11-20': { casual: { in: '15:00', out: '16:00' } } });
-  assert.equal(fmt(w.fridayLeave), '15:00');
+  assert.equal(fmt(w.finishAt), '15:00');
 });
 
 test('approved casual leave in Odoo is not added again (already in check-out times)', () => {
@@ -297,7 +300,10 @@ test('pending 2-day WFH request (sample from Odoo) counts Thu and Fri as full da
   assert.equal(thu.dayTypePending, true);
   assert.equal(fmt(thu.hours), '08:00');
   assert.equal(fri.dayType, 'full');
-  assert.equal(fmt(w.projected), '41:30'); // Mon-Wed estimated 8:30 each + 2 x 8:00
+  // Mon-Wed estimated 8:30 each + 2 x 8:00 = 41:30, so Wednesday (the last open day) can finish earlier
+  assert.equal(w.finishDay.weekday, 2);
+  assert.equal(fmt(w.finishAt), '17:00');
+  assert.equal(fmt(w.projected), '40:00');
 });
 
 test('Odoo full-day and half-day leaves become day types', () => {
@@ -314,7 +320,7 @@ test('approved Friday leave at the end of core hours lets you leave earlier', ()
     date: `2026-11-${16 + i}`, weekday: i, intervals: [], isToday: i === 0, isFuture: i > 0,
     leaves: i === 4 ? [L('15:00', '16:00')] : [],
   }));
-  assert.equal(fmt(cw(inputs).fridayLeave), '15:00');
+  assert.equal(fmt(cw(inputs).finishAt), '15:00');
 });
 
 test('hr.leave UTC datetimes are split into local per-day ranges', () => {
@@ -494,7 +500,7 @@ test('Friday with the afternoon off in Odoo: leaving time stays in the morning',
     leaves: i === 4 ? ODOO_AFTERNOON_OFF : undefined,
   }));
   const w = computeWeek(inputs, null, null, null);
-  assert.ok(w.fridayLeave <= toMin('13:15'));
+  assert.ok(w.finishAt <= toMin('13:15'));
 });
 
 // ---- planner messages and choices
@@ -610,4 +616,217 @@ test('time off from Odoo is not affected by the check-in rule', () => {
 test('weekends offer no leave', () => {
   const d = buildDay({ date: '2026-11-21', weekday: 5, intervals: [], isToday: false, isFuture: true }, R, null);
   assert.deepEqual(d.dayTypeChoices, ['normal']);
+});
+
+// ---- the last open day: Friday, or earlier when the days after it are off
+
+const weekFrom = (perDay, todayIndex, overrides, leavesByIndex = {}, now) => computeWeek(perDay.map((p, i) => ({
+  date: `2026-11-${16 + i}`, weekday: i, intervals: iv(p),
+  isToday: i === todayIndex, isFuture: i > todayIndex, leaves: leavesByIndex[i],
+})), null, now == null ? null : toMin(now), overrides);
+const eight = [['09:00', '13:15'], ['14:15', '18:00']]; // 8:00
+
+test('Thursday and Friday off (planned): the last open day is Wednesday', () => {
+  const w = weekFrom([eight, eight, [], [], [], [], []], 2, {
+    '2026-11-19': { dayType: 'full' }, '2026-11-20': { dayType: 'full' },
+  });
+  assert.equal(w.finishDay.weekday, 2);
+  // Mon + Tue 16h, Thu + Fri leave 16h: Wednesday needs 8h = 09:00-13:15 and 14:15-18:00
+  assert.equal(fmt(w.finishAt), '18:00');
+  assert.equal(fmt(w.projected), '40:00');
+  assert.equal(fmt(w.shortfall), '00:00');
+});
+
+test('Thursday and Friday off in Odoo (approved): the last open day is Wednesday', () => {
+  const off = [L('07:30', '18:30', 'validate', 'Annual Leave')];
+  const w = weekFrom([eight, eight, [], [], [], [], []], 2, null, { 3: off, 4: off });
+  assert.equal(w.finishDay.weekday, 2);
+  assert.equal(fmt(w.finishAt), '18:00');
+});
+
+test('only Friday off: the last open day is Thursday', () => {
+  const w = weekFrom([eight, eight, eight, [], [], [], []], 3, { '2026-11-20': { dayType: 'full' } });
+  assert.equal(w.finishDay.weekday, 3);
+  // 24h done + Friday 8h leave = 32h: Thursday needs 8h
+  assert.equal(fmt(w.finishAt), '18:00');
+});
+
+test('a half day on Friday still leaves Friday as the last open day', () => {
+  const w = weekFrom([eight, eight, eight, eight, [], [], []], 4, { '2026-11-20': { dayType: 'half-pm' } });
+  assert.equal(w.finishDay.weekday, 4);
+});
+
+test('the last open day never ends before core hours end', () => {
+  const long = [['07:30', '13:15'], ['14:15', '18:30']]; // 9:30
+  const w = weekFrom([long, long, [], [], [], [], []], 2, {
+    '2026-11-19': { dayType: 'full' }, '2026-11-20': { dayType: 'full' },
+  });
+  // 19h + 16h leave = 35h, Wednesday needs 5h but core hours run to 17:00
+  assert.equal(w.finishDay.weekday, 2);
+  assert.equal(fmt(w.finishAt), '17:00');
+});
+
+test('when it is today, "leave today at" is the weekly-target time, not the 8h time', () => {
+  const short = [['09:00', '13:15'], ['14:15', '16:00']]; // 6:00
+  const w = weekFrom([short, short, [], [], [], [], []], 2, {
+    '2026-11-19': { dayType: 'full' }, '2026-11-20': { dayType: 'full' },
+  });
+  assert.equal(w.finishDay.weekday, 2);
+  assert.equal(w.todayLeaveAt, w.finishAt);
+  assert.equal(fmt(w.finishAt), '18:30'); // 12h + 16h = 28h, needs 12h on Wednesday: capped at 18:30
+  assert.ok(w.shortfall > 0);
+});
+
+test('every weekday off: there is no last open day', () => {
+  const off = { dayType: 'full' };
+  const w = weekFrom(empty(), 0, { '2026-11-16': off, '2026-11-17': off, '2026-11-18': off, '2026-11-19': off, '2026-11-20': off });
+  assert.equal(w.finishDay, null);
+  assert.equal(w.finishAt, null);
+  assert.equal(w.lastWorkDay, null);
+});
+
+test('the last open day has passed: no leaving time, but we know which day it was', () => {
+  // Wednesday was the last working day and it is now Thursday (off)
+  const w = weekFrom([eight, eight, eight, [], [], [], []], 3, {
+    '2026-11-19': { dayType: 'full' }, '2026-11-20': { dayType: 'full' },
+  });
+  assert.equal(w.finishAt, null);
+  assert.equal(w.finishDay, null);
+  assert.equal(w.lastWorkDay.weekday, 2);
+});
+
+test('a day you planned with fixed times is skipped: the day before gets the leaving time', () => {
+  // Friday planned 08:00-17:00 (closed, 8:00), so Thursday is the last day with an end that can move
+  const w = weekFrom([eight, eight, eight, [], [], [], []], 3, { '2026-11-20': { intervals: [c('08:00', '17:00')] } });
+  assert.equal(w.finishDay.weekday, 3);
+  assert.equal(fmt(w.finishAt), '18:00');
+  assert.equal(fmt(w.projected), '40:00');
+});
+
+test('weekends are never the last open day', () => {
+  const w = weekFrom(empty(), 0, null);
+  assert.equal(w.finishDay.weekday, 4);
+});
+
+// ---- every open day shows its own earliest finish
+
+test('an open day that is not the last gets the time that reaches 8h', () => {
+  const w = weekFrom(empty(), 0, null);
+  const mon = w.days[0];
+  assert.equal(mon.leaveTarget, 'day');
+  assert.equal(fmt(mon.leaveAt), '18:00'); // 09:00-13:15 (4:15) + 14:15-18:00 (3:45)
+  // Friday is the last open day and reaches the week
+  assert.equal(w.days[4].leaveTarget, 'week');
+  assert.equal(w.days[4].leaveAt, w.finishAt);
+});
+
+test('the last open day carries the weekly finish time when Thursday and Friday are off', () => {
+  const w = weekFrom([eight, eight, [], [], [], [], []], 2, {
+    '2026-11-19': { dayType: 'full' }, '2026-11-20': { dayType: 'full' },
+  });
+  assert.equal(w.days[2].leaveTarget, 'week');
+  assert.equal(fmt(w.days[2].leaveAt), '18:00');
+  assert.equal(w.days[3].leaveAt, null); // day off
+  assert.equal(w.days[4].leaveAt, null);
+  assert.equal(w.todayLeaveAt, w.days[2].leaveAt);
+});
+
+test('past days, finished days and weekends have no finish suggestion', () => {
+  const w = weekFrom([eight, eight, [], [], [], [], []], 2, null);
+  assert.equal(w.days[0].leaveAt, null); // past
+  assert.equal(w.days[5].leaveAt, null); // weekend
+  const fixed = weekFrom([eight, eight, eight, [], [], [], []], 3, { '2026-11-20': { intervals: [c('08:00', '17:00')] } });
+  assert.equal(fixed.days[4].leaveAt, null); // fixed times: nothing left to calculate
+  assert.equal(fixed.days[3].leaveTarget, 'week');
+});
+
+test('checking in today: the suggestion follows the open check-in', () => {
+  const w = weekFrom([eight, eight, [['08:00', null]], [], [], [], []], 2, null, {}, '10:00');
+  const wed = w.days[2];
+  assert.equal(wed.leaveTarget, 'day');
+  // 08:00-13:15 (5:15) + 2:45 from 14:15 -> 17:00
+  assert.equal(fmt(wed.leaveAt), '17:00');
+  assert.equal(w.todayLeaveAt, wed.leaveAt);
+});
+
+// ---- what the corner button says
+
+test('button: a normal week shows the Friday finish', () => {
+  const s = weekSummary(weekFrom(empty(), 0, null));
+  assert.equal(s.kind, 'finish');
+  assert.equal(s.weekday, 4);
+  assert.equal(fmt(s.at), '16:00');
+  assert.equal(s.today, false);
+});
+
+test('button: with Thursday and Friday off it shows the Wednesday finish', () => {
+  const w = weekFrom([eight, eight, [], [], [], [], []], 2, { '2026-11-19': { dayType: 'full' }, '2026-11-20': { dayType: 'full' } });
+  const s = weekSummary(w);
+  assert.equal(s.kind, 'finish');
+  assert.equal(s.weekday, 2);
+  assert.equal(s.today, true);
+  assert.equal(fmt(s.at), '18:00');
+});
+
+test('button: a week that cannot reach 40h says how short it is', () => {
+  const short = [['09:00', '13:00']]; // 4h
+  const s = weekSummary(weekFrom([short, short, short, [], [], [], []], 3, null));
+  assert.equal(s.kind, 'short');
+  assert.ok(s.short > 0);
+});
+
+test('button: 40h worked is done', () => {
+  const s = weekSummary(weekFrom([eight, eight, eight, eight, eight, [], []], 4, null));
+  assert.equal(s.kind, 'done');
+});
+
+test('button: a plan that reaches 40h with every day fixed is on track', () => {
+  const fixed = { intervals: [c('08:00', '17:00')] }; // 8:00
+  const w = weekFrom([eight, eight, eight, [], [], [], []], 3, { '2026-11-19': fixed, '2026-11-20': fixed });
+  assert.equal(w.finishDay, null);
+  assert.equal(weekSummary(w).kind, 'ontrack');
+});
+
+// ---- what-ifs end with the day
+
+const doneInput = (pairs, extra = {}) => ({ date: '2026-11-18', weekday: 2, intervals: iv(pairs), isToday: true, isFuture: false, ...extra });
+
+test('a day that is over is finished, with or without check-ins', () => {
+  assert.equal(isDayDone(doneInput([['08:00', '17:00']], { isToday: false, isFuture: false }), R, null), true);
+  assert.equal(isDayDone(doneInput([], { isToday: false, isFuture: false }), R, null), true);
+});
+
+test('a day that has not started is not finished', () => {
+  assert.equal(isDayDone(doneInput([], { isToday: false, isFuture: true }), R, toMin('12:00')), false);
+});
+
+test('today: checked out for good at or after the time you must stay until', () => {
+  assert.equal(isDayDone(doneInput([['08:00', '13:00'], ['14:00', '17:05']]), R, toMin('17:10')), true);
+});
+
+test('today: out for lunch, still checked in, or not started are not finished', () => {
+  assert.equal(isDayDone(doneInput([['08:00', '12:30']]), R, toMin('13:00')), false); // lunch
+  assert.equal(isDayDone(doneInput([['08:00', '12:30'], ['14:00', null]]), R, toMin('15:00')), false); // back in
+  assert.equal(isDayDone(doneInput([]), R, toMin('15:00')), false);
+});
+
+test('today: left before the stay-until time, finished once the counted day has ended', () => {
+  const early = doneInput([['08:00', '12:30'], ['14:00', '16:30']]);
+  assert.equal(isDayDone(early, R, toMin('16:45')), false); // could still come back
+  assert.equal(isDayDone(early, R, toMin('18:30')), true);
+});
+
+test('Friday is finished by 16:00, the end of its core hours', () => {
+  const fri = { weekday: 4, date: '2026-11-20' };
+  assert.equal(isDayDone(doneInput([['08:00', '13:00'], ['14:00', '16:05']], fri), R, toMin('16:10')), true);
+  assert.equal(isDayDone(doneInput([['08:00', '13:00'], ['14:00', '15:30']], fri), R, toMin('15:40')), false);
+});
+
+test('with the afternoon off in Odoo, leaving at the end of the morning core hours finishes the day', () => {
+  const input = doneInput([['08:00', '12:50']], { leaves: ODOO_AFTERNOON_OFF });
+  assert.equal(isDayDone(input, R, toMin('13:00')), true);
+});
+
+test('a weekend day today is not treated as finished', () => {
+  assert.equal(isDayDone(doneInput([['09:00', '12:00']], { weekday: 5, date: '2026-11-21' }), R, toMin('19:00')), false);
 });

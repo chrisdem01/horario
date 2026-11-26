@@ -361,6 +361,8 @@
       editNotes: [],
       dayTypeChoices: ['normal'], // day types the planner may offer, from what you recorded
       dayTypeNote: '',            // why some are missing
+      leaveAt: null,              // earliest finish for this day (open days only)
+      leaveTarget: null,          // 'week' (reaches 40h) on the last open day, 'day' (reaches 8h) on the others
     };
 
     // Day type and leave credit.
@@ -519,20 +521,37 @@
     // Latest you can leave: 18:30, or 13:15 when the afternoon is time off in Odoo.
     const latestOf = (d) => (d.limits && d.limits.to != null ? Math.min(R.countUntil, d.limits.to) : R.countUntil);
 
-    // Friday: earliest leaving time (not before end of core hours) that brings the week to 40h.
-    let fridayLeave = null;
-    const fri = days.find((d) => d.friday);
-    if (fri && (fri.isToday || fri.isFuture) && fri.dayType !== 'full') {
-      const block = movableEnd(fri);
-      if (block) {
-        const others = sum() - fri.hours;
-        const t = earliestEnd(fri, block, departureFloor(fri, R), latestOf(fri), (d) => others + d.hours >= R.weeklyTarget, R);
-        block.out = t != null ? t : Math.max(latestOf(fri), block.in);
-        finish(fri, R);
-        fridayLeave = block.out;
-      }
+    // The last day you can still shape: the last weekday that is not a full day off (leave, WFH or
+    // planned) and still has an end that can move. Usually Friday; if Thursday and Friday are planned
+    // off, it is Wednesday. On that day, the earliest leaving time (not before the end of core hours)
+    // that brings the week to 40h.
+    const isWorkDay = (d) => d.weekday <= 4 && d.dayType !== 'full';
+    const lastWorkDay = [...days].reverse().find(isWorkDay) || null;
+    const finishDay = [...days].reverse().find((d) => isWorkDay(d) && (d.isToday || d.isFuture) && movableEnd(d)) || null;
+    let finishAt = null;
+    if (finishDay) {
+      const block = movableEnd(finishDay);
+      const others = sum() - finishDay.hours;
+      const t = earliestEnd(finishDay, block, departureFloor(finishDay, R), latestOf(finishDay), (d) => others + d.hours >= R.weeklyTarget, R);
+      block.out = t != null ? t : Math.max(latestOf(finishDay), block.in);
+      finish(finishDay, R);
+      finishAt = block.out;
     }
     const projected = sum();
+
+    // Every open day gets its own earliest finish: the last open day reaches the weekly target,
+    // the others reach the daily 8h. An empty check-out in the planner is calculated to this time.
+    for (const d of days) {
+      if (d.weekday > 4 || !(d.isToday || d.isFuture) || d.dayType === 'full') continue;
+      if (d === finishDay) { d.leaveAt = finishAt; d.leaveTarget = 'week'; continue; }
+      const block = movableEnd(d);
+      if (!block) continue;
+      const original = block.out;
+      d.leaveAt = earliestEnd(d, block, departureFloor(d, R), latestOf(d), (x) => x.hours >= R.dailyTarget, R);
+      d.leaveTarget = d.leaveAt != null ? 'day' : null;
+      block.out = original;
+      finish(d, R);
+    }
 
     let worked = 0;
     let inProgress = 0;
@@ -551,17 +570,7 @@
           ? present([...done, now]) - present(done)
           : counted([...withLeave, now], R) - counted(withLeave, R);
       }
-      if (d.friday) {
-        todayLeaveAt = fridayLeave;
-      } else if (!d.weekend && d.dayType !== 'full') {
-        const block = movableEnd(d);
-        if (block) {
-          const original = block.out;
-          todayLeaveAt = earliestEnd(d, block, departureFloor(d, R), latestOf(d), (x) => x.hours >= R.dailyTarget, R);
-          block.out = original;
-          finish(d, R);
-        }
-      }
+      todayLeaveAt = d.leaveAt; // the last open day reaches the weekly target, the others the daily 8h
     }
 
     return {
@@ -572,12 +581,39 @@
       remaining: R.weeklyTarget - worked,
       projected,
       shortfall: Math.max(0, R.weeklyTarget - projected),
-      fridayLeave,
+      finishDay,
+      finishAt,
+      lastWorkDay,
       todayLeaveAt,
     };
   }
 
-  const api = { DEFAULT_RULES, DAY_TYPES, compileRules, computeWeek, buildDay, classifyLeaves, sanitizeIntervals, presenceByHalf, dayTypeChoices, casualErrors, casualStarts, casualLengths, coreWindows, leaveBlocks, counted, toMin, fmt, fmtDur };
+  // A day is finished when what really happened is final, so a what-if on it no longer means anything:
+  // the day is over, or today you checked out for good (every check-in has a check-out, and the last one is
+  // at or after the time you have to stay until, or the counted day has ended at 18:30).
+  function isDayDone(input, R, now) {
+    if (!input.isToday && !input.isFuture) return true;
+    if (!input.isToday || input.weekday > 4) return false;
+    const recorded = (input.intervals || []).filter((iv) => iv && iv.in != null);
+    if (!recorded.length || recorded.some((iv) => iv.out == null)) return false;
+    const lastOut = Math.max(...recorded.map((iv) => iv.out));
+    const day = buildDay(input, R, null, now); // what Odoo shows, without any what-if
+    return lastOut >= departureFloor(day, R) || (now != null && now >= R.countUntil);
+  }
+
+  // What the corner button says about the week, in one of four states:
+  // done (40h worked), short (the plan can't reach 40h), finish (the earliest finish on the last open day),
+  // or ontrack (the plan reaches 40h but no day is left to adjust).
+  function weekSummary(week) {
+    if (week.remaining <= 0) return { kind: 'done' };
+    if (week.shortfall > 0) return { kind: 'short', short: week.shortfall };
+    if (week.finishAt != null && week.finishDay) {
+      return { kind: 'finish', at: week.finishAt, weekday: week.finishDay.weekday, today: !!week.finishDay.isToday };
+    }
+    return { kind: 'ontrack' };
+  }
+
+  const api = { isDayDone, weekSummary, DEFAULT_RULES, DAY_TYPES, compileRules, computeWeek, buildDay, classifyLeaves, sanitizeIntervals, presenceByHalf, dayTypeChoices, casualErrors, casualStarts, casualLengths, coreWindows, leaveBlocks, counted, toMin, fmt, fmtDur };
   root.HorarioCalc = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+- Planner: each open day shows its own "Earliest finish" in its editor, so you don't need to type a check-out to find it out. The last open day shows the time that reaches 40h for the week, the other days the time that reaches 8h. Leaving the check-out empty uses this time, or press "Use 17:00" to fill it in as a what-if. That time then stays fixed and no longer follows your other days. When the last open day is not Friday, its row is tagged "finish day".
+- A warning on the last open day when the week can't reach 40h even if you leave as late as possible, for example "11h short of 40h, even leaving at 18:30". When no day is left to adjust (every remaining day is fixed, or the week is over), the warning goes on the last working day and says what the plan adds up to, for example "The plan adds up to 39h 19m, 41m short of 40h".
+- The finish-time card follows the last open day. If you plan Thursday and Friday as WFH or leave, it shows "Finish Wednesday at" with the time you can leave to reach 40h. Days off in Odoo count too, and so do days you planned with fixed times.
+
+### Changed
+- What-ifs are removed once a day is finished, so what Odoo recorded is what you see. A day is finished when it is over, or when you have checked out for good today (every check-in has a check-out, and the last one is at or after the time you must stay until, or the counted day has ended at 18:30). Earlier days are cleaned up everywhere, not only on the week you are looking at.
+- The corner button now shows when you can finish (for example "Finish Fri 12:45") instead of a countdown of hours. It is the same number as the finish card and includes approved leave ahead. When you are planning, a purple dot and "what-if" show that the number includes your changes. It says "41m short" when the plan can't reach 40h, "On track" when a fixed plan reaches it, and "Week done" at 40h.
+
 ## [1.7.0] - 2026-11-18
 
 ### Added
