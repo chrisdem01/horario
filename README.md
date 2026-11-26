@@ -7,7 +7,7 @@ A browser extension for Chromium browsers (Chrome, Edge, Brave) and Firefox. It 
 - the earliest time you can finish on your last open day (Friday, or earlier when the days after it are off)
 - the earliest time you can finish today to make 8h
 
-The button itself shows the finish time (for example "Finish Fri 12:45"). A purple dot and "what-if" mean the number includes changes you made in the planner.
+The button itself shows the finish time (for example "Finish Fri 12:45"). A purple dot and "draft" mean the number includes changes you made in the planner.
 
 It uses the same rules as the old MRL FRS timesheet app:
 
@@ -28,16 +28,18 @@ The rules are in `src/calc.js` (`DEFAULT_RULES`).
 ## Planning
 
 Click any day in the panel to change it. Changes are saved only in your browser; Odoo is never changed.
-- **Earliest finish:** every open day shows the earliest time you can leave. On the last open day it reaches 40h for the week, on the others 8h. An empty check-out is calculated to this time; "Use 17:00" fills it in as a what-if that then stays fixed.
-- **Times:** add check-in/check-out times. Leave a check-out empty and it is calculated. Times you checked in and out at in Odoo are locked: they can't be changed or removed. A check-in that is still open can get its check-out.
+- **Earliest finish:** every open day shows the earliest time you can leave. On the last open day it reaches 40h for the week, on the others 8h. An empty check-out is calculated to this time. If you drafted a check-out, the suggestion is shown next to it ("your draft leaves at 17:20") and your draft stays as drafted in the totals; "Use 17:00" fills it in as a draft that then stays fixed.
+- **Times:** add check-in/check-out times. Leave a check-out empty and it is calculated. Once you have checked in today, a draft can't change time that has already passed: your check-in stands and the finish time is calculated from it. Only the check-out and anything still ahead stay editable. Times you checked in and out at in Odoo are locked: they can't be changed or removed. A check-in that is still open can get its check-out.
 - **Day type:** set a half or full day of leave or WFH, unless Odoo already has time off that day. Only possible choices are listed: if you checked in this morning you can't take the morning off, and the same for the afternoon. Time off from Odoo is locked, and new times stay in the part of the day you work: after a morning off they start at 14:15, after an afternoon off they end by 13:15, and on a full day off none can be added.
-- **Casual leave:** choose a start time and a length. Only valid choices are offered, and it can't be placed on a part of the day that is already time off in Odoo.
+- **Casual leave:** choose a start time and a length. Only valid choices are offered, and it can't be placed on a part of the day that is already time off in Odoo. If Odoo already has casual leave that day it is locked, because a day has one casual leave.
+
+Days that are finished can't be planned: what Odoo recorded can't be changed there.
 
 Approved time off from Odoo is final: the day is tinted green with a lock and an "Approved" label. A full approved day has nothing left to plan. Requested leave that is not approved yet keeps a dashed outline.
 
-Your changes are marked "what-if" because they only change what the panel shows. Durations are written like `6h 19m`, clock times like `17:00`.
+Your changes are marked "draft": they are only on your screen and never reach Odoo. Durations are written like `6h 19m`, clock times like `17:00`.
 
-"Reset to Odoo" undoes one day; "Reset week" undoes the whole week. What-ifs are removed automatically once a day is finished: when it is over, or when Odoo has your final check-out today.
+"Reset to Odoo" undoes one day; "Reset week" undoes the whole week. Drafts are removed automatically once a day is finished: when it is over, or when Odoo has your final check-out today.
 
 ## Privacy
 

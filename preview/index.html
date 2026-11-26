@@ -103,6 +103,9 @@
           date_from: toUTC(thu, '07:30'), date_to: toUTC(thu, '18:30') },
         { id: 3, display_name: 'Annual Leave', holiday_status_id: [1, 'Annual Leave'], state: 'confirm',
           date_from: toUTC(fri, '14:15'), date_to: toUTC(fri, '18:30') },
+        // next week: an approved casual leave, to see it locked in the planner
+        { id: 4, display_name: 'Casual Leave', holiday_status_id: [3, 'Casual Leave'], state: 'validate',
+          date_from: toUTC(O.addDays(monday, 8), '15:00'), date_to: toUTC(O.addDays(monday, 8), '16:00') },
       ];
       return { rows, leaves, monday, today };
     }
@@ -113,7 +116,7 @@
         return reply({ uid: 1, name: 'Sample User', user_context: { tz: TZ, lang: 'en_GB' } });
       }
       if (u.includes('weekly.attendance')) return reply({ records: sampleWeek().rows });
-      if (u.includes('hr.leave')) return reply(sampleWeek().leaves);
+      if (u.includes('hr.leave')) return reply(location.search.includes('noleaves') ? [] : sampleWeek().leaves); // ?noleaves: a week without time off
       return realFetch(url, opts);
     };
   </script>

@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Changed
+- A day with a drafted check-out still gets its finish time: the card shows the earliest time to leave and your draft next to it (for example "to reach 40h · draft 17:20"), the corner button says when to leave instead of "17m short", the day's row says "Your draft leaves at 17:20: 17m short of 40h. Leave at 17:37 or later", and "Use 17:37" fills it in. Your draft stays as drafted in the totals.
+- Planner: casual leave from Odoo (approved or pending) is locked: it shows as a label with a lock, and no other casual leave can be added that day, because a day has one casual leave. Days that are finished can't be opened in the planner any more, since what Odoo recorded can't be changed there.
+- Your changes in the planner are now called "draft" instead of "what-if": a "draft" tag on the day, "draft" with a purple dot on the corner button, and "Draft: only on your screen, not in Odoo" as the explanation. The warning now says "The week adds up to …" instead of "The plan adds up to …".
+
+### Fixed
+- A draft for today no longer changes time that has already passed once you have checked in. If you drafted 09:00–17:41 and then checked in at 09:58, the day shows your recorded check-in, and the finish time is calculated again from it, instead of a separate draft that counted the time before you arrived. A draft that is entirely in the past is removed, and only the part still ahead is kept. A message in the day's editor says what changed.
+
 ## [1.8.0] - 2026-11-26
 
 ### Added

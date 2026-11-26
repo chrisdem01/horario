@@ -13,11 +13,11 @@ Browser extension (Manifest V3, Chromium + Firefox) that adds an hours panel to 
 ## Rules (decided with the users; don't change without asking)
 
 - Hours = time inside 07:30–13:15 and 14:15–18:30. 13:15–14:15 never counts. Presence outside the windows is Excess.
-- Weekly target 40h, daily 8h. The weekly finish time is on the last open day: Friday, or an earlier weekday when the days after it are full days off (leave or WFH, planned or from Odoo) or have fixed times. It is the earliest time reaching 40h, never before core end.
+- Weekly target 40h, daily 8h. The weekly finish time is on the last open day: the last weekday that is not a full day off (leave or WFH, planned or from Odoo) and still has an end that can change. Usually Friday. If no day has an estimated end left, it is the last day with a drafted check-out; that draft stays as drafted in the totals, and the suggestion says when to leave to reach the target. It is the earliest time reaching 40h, never before core end.
 - Core hours 09:00–12:45 and 15:00–17:00 (Friday 15:00–16:00). "Leave at" times never before core end unless leave covers it.
 - Casual leave: 15-minute steps, 0:30–2:00, one continuous block per day, inside core hours.
 - Half/full day leave or WFH are time ranges (09:00–13:00, 14:30–18:30), merged with presence. No 8h cap per day: early office time plus a half day WFH can exceed 8h.
-- Planner locks: check-ins/check-outs recorded in Odoo can't be changed or removed. Time off from Odoo can't be changed; new times start at 14:15 after a morning off, end by 13:15 after an afternoon off, and can't be added on a full day off.
+- Planner locks: check-ins/check-outs recorded in Odoo can't be changed or removed. Time off from Odoo can't be changed; new times start at 14:15 after a morning off, end by 13:15 after an afternoon off, and can't be added on a full day off. Casual leave from Odoo can't be changed and blocks adding another that day (one casual block per day). Finished days (over, or checked out for good today) can't be planned. Today, once checked in, a draft can't change time that has already passed: the recorded check-in stands and stays open (so the finish time is still calculated), and only drafts still ahead stay.
 - Leave of any kind must never be counted twice: everything is merged as time ranges before counting.
 
 ## Odoo data (learned from real responses)
