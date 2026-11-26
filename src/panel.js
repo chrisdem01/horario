@@ -182,7 +182,7 @@
       .err { color: var(--warn); padding: 8px 0; }
     </style>
     <div class="wrap">
-      <button class="fab" title="Horario: this week's hours" aria-haspopup="dialog" aria-expanded="false"><span class="dot"></span><span class="fab-text">Hours</span><span class="fab-tag" hidden>what-if</span></button>
+      <button class="fab" title="Horario: this week's hours" aria-haspopup="dialog" aria-expanded="false"><span class="dot"></span><span class="fab-text">Hours</span><span class="fab-tag" hidden>draft</span></button>
       <section class="panel" hidden role="dialog" aria-label="Horario: this week's hours" tabindex="-1">
         <header>
           <button class="icon prev" title="Previous week" aria-label="Previous week">‹</button>
@@ -222,7 +222,7 @@
 
   function blockHtml(b) {
     const t = (v, est) => (est ? `<span class="est">${fmt(v)}</span>` : fmt(v));
-    const title = b.open ? 'Still checked in; end is projected' : b.planned ? 'Planned by you' : (b.estIn || b.estOut ? 'Estimated' : '');
+    const title = b.open ? 'Still checked in; end is projected' : b.planned ? 'Draft: added by you' : (b.estIn || b.estOut ? 'Estimated' : '');
     return `<span class="blk" title="${title}">${t(b.in, b.estIn)}–${t(b.out, b.estOut)}${b.open ? ' <span class="tag">now</span>' : ''}</span>`;
   }
 
@@ -255,9 +255,12 @@
     const target = week.finishDay || week.lastWorkDay;
     if (!target || target.date !== d.date || !(week.shortfall > 0)) return '';
     const short = `${esc(dur(week.shortfall))} short of ${esc(dur(week.rules.weeklyTarget))}`; // e.g. "41m short of 40h"
+    if (week.finishAt != null && week.finishFixed && week.finishReaches) {
+      return `<span class="rowwarn">⚠ Your draft leaves at ${esc(fmt(week.finishDraft))}: ${short}. Leave at ${esc(fmt(week.finishAt))} or later.</span>`;
+    }
     return week.finishAt != null
       ? `<span class="rowwarn">⚠ ${short}, even leaving at ${esc(fmt(week.finishAt))}.</span>`
-      : `<span class="rowwarn">⚠ The plan adds up to ${esc(dur(week.projected))}, ${short}.</span>`;
+      : `<span class="rowwarn">⚠ The week adds up to ${esc(dur(week.projected))}, ${short}.</span>`;
   }
 
   function warningsHtml(d) {
@@ -277,6 +280,11 @@
     const C = globalThis.HorarioCalc;
     const L = d.limits || {};
     if (L.none) return '<span class="hint">The whole day is time off in Odoo.</span>';
+    if (d.odooLeaves.length) {
+      // Casual leave from Odoo is final, and a day has one casual block: nothing to edit or add.
+      return d.odooLeaves.map((l) => `<span class="lockrow">${LOCK}<span class="sr-only">Locked: </span><span><b>${esc(l.name)}</b> · ${range(l.in, l.out)}${l.pending ? ' · pending' : ' · approved'}</span></span>`).join(' ')
+        + '<span class="hint">From Odoo. A day has one casual leave, so no more can be added.</span>';
+    }
     const stored = d.casualInput || (ov.casual ? { in: toMin(ov.casual.in), out: toMin(ov.casual.out) } : null);
     if (!stored && casualOpenDate !== d.date) {
       return '<button class="small" data-act="open-casual">+ Add casual leave</button>';
@@ -300,11 +308,12 @@
   function finishRowHtml(d, R, week) {
     if (d.leaveAt == null) return '';
     const isWeek = d.leaveTarget === 'week';
-    const short = isWeek && week.shortfall > 0;
-    const why = isWeek ? `to reach ${dur(R.weeklyTarget)} this week` : `to reach ${dur(R.dailyTarget)} ${d.isToday ? 'today' : 'this day'}`;
+    const short = isWeek && week.shortfall > 0 && !week.finishReaches;
+    const why = (isWeek ? `to reach ${dur(R.weeklyTarget)} this week` : `to reach ${dur(R.dailyTarget)} ${d.isToday ? 'today' : 'this day'}`)
+      + (d.draftEnd != null && d.draftEnd !== d.leaveAt ? ` · your draft leaves at ${fmt(d.draftEnd)}` : '');
     return `<div class="row"><span class="lbl">Earliest finish</span><div class="fields">
         <span class="suggest">${fmt(d.leaveAt)}</span>
-        <button class="small" data-act="use-leave" title="Fill in this check-out as a what-if. It then stays fixed.">Use ${fmt(d.leaveAt)}</button>
+        <button class="small" data-act="use-leave" title="Fill in this check-out as a draft. It then stays fixed.">Use ${fmt(d.leaveAt)}</button>
         <span class="hint">${short ? `<span class="warn">still ${dur(week.shortfall)} short even then</span>` : esc(why)}</span>
         ${tip('Leave the check-out empty and it is calculated to this time. It updates when you change other days.')}</div></div>`;
   }
@@ -357,11 +366,17 @@
     body.removeAttribute('aria-busy');
     const editedCount = week.days.filter((d) => d.edited).length;
 
+    const nowMin = Odoo.nowMinutes(session.tz);
+    let plannable = 0;
     const rows = week.days.map((d, i) => {
       if (d.weekend && d.kind === 'off' && openDate !== d.date && !d.edited) return '';
       // Final = approved time off from Odoo. A full approved day has nothing left to plan.
       const final = d.leaveLocked && !d.dayTypePending;
-      const noPlan = final && d.dayType === 'full' && !d.edited;
+      // Nothing to plan on a finished day (what Odoo recorded is the truth) or on a full approved day.
+      const finished = globalThis.HorarioCalc.isDayDone(inputs[i], R, nowMin);
+      const noPlan = finished || (final && d.dayType === 'full' && !d.edited);
+      if (noPlan && openDate === d.date) openDate = null;
+      if (!noPlan && !(d.weekend && d.kind === 'off')) plannable++;
       const cls = ['day', d.isToday ? 'today' : '', d.weekend ? 'weekend' : '', openDate === d.date ? 'open' : '', final ? 'final' : '', noPlan ? 'static' : ''].join(' ');
       const dayText = `${DAY_NAMES[d.weekday]} <span class="tag">${prettyDate(d.date)}</span>`;
       let label = noPlan
@@ -369,18 +384,18 @@
         : `<button type="button" class="daybtn" aria-expanded="${openDate === d.date}" title="Plan this day"><span class="chev" aria-hidden="true">${openDate === d.date ? '▾' : '▸'}</span><span>${dayText}</span></button>`;
       if (final) label += ` <span class="tag final" title="Approved in Odoo. This time off is final and can't be changed here.">${LOCK}Approved</span>`;
       if (week.finishDay && week.finishDay.date === d.date && d.weekday < 4) label += ' <span class="tag" title="The last day you can still adjust. Its finish time brings the week to 40h.">finish day</span>';
-      if (d.edited) label += ' <span class="tag plan" title="You changed this day here. Odoo is not changed.">what-if</span>';
+      if (d.edited) label += ' <span class="tag plan" title="Draft: only on your screen, not in Odoo.">draft</span>';
       const times = d.kind === 'absent'
         ? '<span class="tag">No check-ins</span>'
         : d.blocks.map(blockHtml).join('') + creditHtml(d);
-      const row = `<tr class="${cls}" data-date="${d.date}" ${noPlan ? ' data-noplan="1" title="Approved in Odoo. Nothing left to plan."' : ' title="Click to plan this day"'}><td>${label}</td>
+      const row = `<tr class="${cls}" data-date="${d.date}" ${noPlan ? ` data-noplan="1" title="${finished ? 'This day is finished. What Odoo recorded can\'t be changed here.' : 'Approved in Odoo. Nothing left to plan.'}"` : ' title="Click to plan this day"'}><td>${label}</td>
         <td class="times">${times}${warningsHtml(d)}${finishWarningHtml(d, week)}</td>
         <td>${dur(d.hours)}</td><td>${d.excess ? dur(d.excess) : ''}</td></tr>`;
       return row + (openDate === d.date ? editorHtml(d, inputs[i], R, week) : '');
     }).join('');
 
     const projectedCls = week.projected < R.weeklyTarget ? 'warn' : 'ok';
-    // "Finish Friday at" is the usual case. When the days after it are off or planned, the card moves to the
+    // "Finish Friday at" is the usual case. When the days after it are off or fixed, the card moves to the
     // last day you can still shape (for example Wednesday when Thursday and Friday are WFH).
     const fin = week.finishDay;
     const lastDay = fin || week.lastWorkDay;
@@ -390,12 +405,14 @@
     let finishTitle = '';
     if (week.finishAt != null) {
       finishCard = fmt(week.finishAt);
-      finishSub = week.shortfall > 0 ? `<span class="warn">still ${dur(week.shortfall)} short</span>` : 'to reach ' + dur(R.weeklyTarget);
+      finishSub = week.shortfall > 0 && !week.finishReaches ? `<span class="warn">still ${dur(week.shortfall)} short</span>`
+        : 'to reach ' + dur(R.weeklyTarget) + (week.finishFixed ? ` · draft ${fmt(week.finishDraft)}` : '');
+      if (week.finishFixed && week.shortfall > 0) finishTitle = `Your draft leaves at ${fmt(week.finishDraft)}, which is ${dur(week.shortfall)} short of ${dur(R.weeklyTarget)}. Leave at ${fmt(week.finishAt)} or later to reach it.`;
       const after = week.days.filter((d) => d.weekday <= 4 && d.weekday > fin.weekday).map((d) => DAY_FULL[d.weekday]);
-      if (after.length) finishTitle = `${after.join(' and ')} ${after.length > 1 ? 'are' : 'is'} off or planned, so ${DAY_FULL[fin.weekday]} is the last day left to adjust.`;
+      if (after.length && !finishTitle) finishTitle = `${after.join(' and ')} ${after.length > 1 ? 'are' : 'is'} off or fixed, so ${DAY_FULL[fin.weekday]} is the last day left to adjust.`;
     } else if (!lastDay) finishSub = 'every day is off';
     else if (!lastDay.isFuture && !lastDay.isToday) finishSub = `${DAY_FULL[lastDay.weekday]} has passed`;
-    else if (lastDay.planned) finishSub = 'set by your what-if';
+    else if (lastDay.planned) finishSub = 'set by your draft';
 
     // Always four cards in the same places, so each position means one thing.
     const today = week.days.find((d) => d.isToday);
@@ -414,7 +431,7 @@
       : week.inProgress ? dur(leftLive) + ' counting time in progress' : '&nbsp;';
 
     body.innerHTML = `
-      ${editedCount ? `<div class="banner"><span>Includes your what-if changes on ${editedCount} day${editedCount > 1 ? 's' : ''}. Odoo is not changed.</span><button class="small" data-act="reset-week">Reset week</button></div>` : ''}
+      ${editedCount ? `<div class="banner"><span>Includes your draft changes on ${editedCount} day${editedCount > 1 ? 's' : ''}. Odoo is not changed.</span><button class="small" data-act="reset-week">Reset week</button></div>` : ''}
       <div class="cards">
         <div class="card"><div class="label">Worked so far</div><div class="value">${dur(week.worked)}</div><div class="sub">${week.inProgress ? '+ ' + dur(week.inProgress) + ' in progress' : 'finished blocks'}</div></div>
         <div class="card"><div class="label">Left to ${dur(R.weeklyTarget)}</div><div class="value ${week.remaining > 0 ? '' : 'ok'}">${dur(Math.max(0, week.remaining))}</div><div class="sub">${leftSub}</div></div>
@@ -426,9 +443,9 @@
       </div>
       <table>
         <caption class="sr-only">Hours for each day of the week. Select a day to plan it.</caption>
-        <thead><tr><th scope="col">Day</th><th scope="col" class="times">Times <span class="tag">(click a day to plan it)</span></th><th scope="col">Hours</th><th scope="col" title="Time in the office outside the counted windows">Excess</th></tr></thead>
+        <thead><tr><th scope="col">Day</th><th scope="col" class="times">Times${plannable ? ' <span class="tag">(click a day to plan it)</span>' : ''}</th><th scope="col">Hours</th><th scope="col" title="Time in the office outside the counted windows">Excess</th></tr></thead>
         <tbody>${rows}</tbody>
-        <tfoot><tr><td>Week</td><td class="tag">projected, incl. estimates and what-ifs</td><td class="${projectedCls}">${dur(week.projected)}</td><td>${dur(week.days.reduce((a, d) => a + d.excess, 0))}</td></tr></tfoot>
+        <tfoot><tr><td>Week</td><td class="tag">projected, incl. estimates and drafts</td><td class="${projectedCls}">${dur(week.projected)}</td><td>${dur(week.days.reduce((a, d) => a + d.excess, 0))}</td></tr></tfoot>
       </table>
       ${leavesError ? `<div class="legend warn">${esc(leavesError)}</div>` : ''}
       <div class="legend"><span class="est">09:00</span> estimated &nbsp; <span class="chip lv">leave / WFH</span> <span class="chip cas">casual leave</span> <span class="chip lv pendc">requested, not approved</span> <span class="chip lv">${LOCK}approved in Odoo · final</span></div>
@@ -436,9 +453,9 @@
         Core hours ${range(R.coreMorningStart, R.coreMorningEnd)} and ${range(R.coreAfternoonStart, R.coreAfternoonEnd)} (Friday until ${fmt(R.coreAfternoonEndFriday)}).</div>`;
 
     if (isCurrent) {
-      // The button answers "when can I finish?", the same number as the finish card, and flags your what-ifs.
+      // The button answers "when can I finish?", the same number as the finish card, and flags your drafts.
       const sum = globalThis.HorarioCalc.weekSummary(week);
-      const whatIf = editedCount > 0;
+      const hasDraft = editedCount > 0;
       const text = sum.kind === 'done' ? 'Week done'
         : sum.kind === 'short' ? `${dur(sum.short)} short`
         : sum.kind === 'finish' ? `Finish ${sum.today ? 'today' : DAY_NAMES[sum.weekday]} ${fmt(sum.at)}`
@@ -446,13 +463,13 @@
       const meaning = sum.kind === 'done' ? `You have reached ${dur(R.weeklyTarget)} this week.`
         : sum.kind === 'short' ? `The week can't reach ${dur(R.weeklyTarget)}.`
         : sum.kind === 'finish' ? `The earliest time you can finish to reach ${dur(R.weeklyTarget)} this week.`
-        : `Your plan reaches ${dur(R.weeklyTarget)} and no day is left to adjust.`;
+        : `The week reaches ${dur(R.weeklyTarget)} and no day is left to adjust.`;
       fabText.textContent = text;
-      fabTag.hidden = !whatIf;
-      shadow.querySelector('.fab .dot').classList.toggle('plan', whatIf);
+      fabTag.hidden = !hasDraft;
+      shadow.querySelector('.fab .dot').classList.toggle('plan', hasDraft);
       const fab = $('.fab');
-      fab.title = `Horario: ${meaning}${whatIf ? ' This includes your what-if changes, not only what is in Odoo.' : ''}`;
-      fab.setAttribute('aria-label', `Horario: ${text}${whatIf ? ', includes what-if changes' : ''}`);
+      fab.title = `Horario: ${meaning}${hasDraft ? ' This includes your draft changes, not only what is in Odoo.' : ''}`;
+      fab.setAttribute('aria-label', `Horario: ${text}${hasDraft ? ', includes draft changes' : ''}`);
     }
   }
 
@@ -462,8 +479,8 @@
     render(computeWeek(inputs, { countPending: settings.countPending }, Odoo.nowMinutes(session.tz), overrides));
   }
 
-  // What-ifs are for days that are still open. Once a day is finished (over, or checked out for good today),
-  // what Odoo recorded is the truth, so its what-if is removed. Earlier days are cleared everywhere, not only on screen.
+  // Drafts are for days that are still open. Once a day is finished (over, or checked out for good today),
+  // what Odoo recorded is the truth, so its draft is removed. Earlier days are cleared everywhere, not only on screen.
   function pruneFinishedPlans() {
     const C = globalThis.HorarioCalc;
     const R = C.compileRules({ countPending: settings.countPending });
@@ -471,12 +488,33 @@
     const now = Odoo.nowMinutes(session.tz);
     const finished = new Set(Object.keys(overrides).filter((date) => date < today));
     for (const d of inputs || []) if (overrides[d.date] && C.isDayDone(d, R, now)) finished.add(d.date);
-    if (!finished.size) return;
+    let changed = false;
     for (const date of finished) {
       delete overrides[date];
+      changed = true;
       if (openDate === date) { openDate = null; notice = null; casualOpenDate = null; }
     }
-    saveOverrides();
+    // Today's draft that your check-ins have overtaken: keep the corrected times and say what changed.
+    if (inputs && Object.keys(overrides).length) {
+      const week = C.computeWeek(inputs, { countPending: settings.countPending }, now, overrides);
+      for (const day of week.days) {
+        const ov = overrides[day.date];
+        if (day.isToday && ov && Array.isArray(ov.intervals) && day.editNotes.length) {
+          // If nothing of the draft is left, only what Odoo recorded, don't keep an empty draft (it would mark the day as a draft).
+          const recorded = (inputs.find((i) => i.date === day.date) || {}).intervals || [];
+          const onlyRecorded = day.editIntervals.every((iv) => iv.inFixed && recorded.some((r) => r && r.in === iv.in && (r.out == null ? null : r.out) === (iv.out == null ? null : iv.out)));
+          if (onlyRecorded) {
+            delete ov.intervals;
+            if (!Object.keys(ov).length) delete overrides[day.date];
+          } else {
+            ov.intervals = day.editIntervals.map((iv) => ({ in: iv.in, out: iv.out }));
+          }
+          notice = { date: day.date, msgs: day.editNotes };
+          changed = true;
+        }
+      }
+    }
+    if (changed) saveOverrides();
   }
 
   async function load(monday) {
@@ -532,11 +570,12 @@
     if (ov.casual) clean.casual = ov.casual;
     if (Object.keys(clean).length) overrides[date] = clean; else delete overrides[date];
     // If the planner had to move or drop a time, say so and keep the corrected times.
-    if ((clean.intervals || clean.dayType) && inputs && session) {
+    if ((clean.intervals || clean.dayType || clean.casual) && inputs && session) {
       const day = computeWeek(inputs, { countPending: settings.countPending }, Odoo.nowMinutes(session.tz), overrides).days.find((x) => x.date === date);
       if (day && day.editNotes.length) {
         if (clean.intervals) overrides[date].intervals = day.editIntervals.map((iv) => ({ in: iv.in, out: iv.out }));
         if (clean.dayType && day.dayTypeSource !== 'you') delete overrides[date].dayType; // ruled out by your check-ins
+        if (clean.casual && !day.casualInput) delete overrides[date].casual; // Odoo already has casual leave that day
         if (!Object.keys(overrides[date]).length) delete overrides[date];
         notice = { date, msgs: day.editNotes };
       }
@@ -652,15 +691,17 @@
         const t = body.querySelector('tr.editor [data-act="open-casual"]'); if (t) t.focus(); return;
       }
       if (act === 'use-leave') {
-        // Turn the calculated finish into a fixed check-out (a what-if): the open or estimated end gets this time.
+        // Turn the calculated finish into a fixed check-out (a draft): the open or estimated end gets this time.
         const day = lastWeek && lastWeek.days.find((x) => x.date === date);
-        const last = day && [...day.blocks].reverse().find((b) => b.estOut);
+        const last = day && day.blocks[day.blocks.length - 1]; // leaveAt exists only when this end can change
         if (!day || day.leaveAt == null || !last) return;
         const t = day.leaveAt;
         const wasFinishDay = lastWeek.finishDay && lastWeek.finishDay.date === date;
         ov.intervals = day.blocks.map((b) => ({ in: b.in, out: b === last ? t : b.out }));
         commit(date, ov);
-        notice = { date, msgs: [`Check-out set to ${fmt(t)}. It no longer follows your other days; "Reset to Odoo" makes it automatic again.${wasFinishDay ? ' This day is now fixed, so the finish time moves to the day before.' : ''}`] };
+        // Say where the finish time is now, only if it really moved to another day.
+        const movedTo = wasFinishDay && lastWeek.finishDay && lastWeek.finishDay.date !== date ? lastWeek.finishDay : null;
+        notice = { date, msgs: [`Check-out set to ${fmt(t)}. It no longer follows your other days; "Reset to Odoo" makes it automatic again.${movedTo ? ` The finish time now follows ${DAY_FULL[movedTo.weekday]}.` : ''}`] };
         recompute();
         const next = body.querySelector('tr.editor [data-act="done"]'); if (next) next.focus();
         return;
@@ -685,7 +726,7 @@
     if (row && !row.dataset.noplan) {
       const date = row.dataset.date;
       openDate = openDate === date ? null : date;
-      notice = null;
+      if (notice && notice.date !== date) notice = null; // a message about this day stays until you press Done
       casualOpenDate = null;
       recompute();
       if (e.target.closest('.daybtn')) focusDay(date); // keep the keyboard user's place after the redraw
@@ -695,7 +736,7 @@
   function toggle(open) {
     panel.hidden = open == null ? !panel.hidden : !open;
     $('.fab').setAttribute('aria-expanded', String(!panel.hidden));
-    if (!panel.hidden) { load(); panel.focus(); } else { notice = null; $('.fab').focus(); }
+    if (!panel.hidden) { load(); panel.focus(); } else { $('.fab').focus(); }
   }
 
   $('.fab').addEventListener('click', () => toggle());

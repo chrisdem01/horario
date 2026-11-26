@@ -132,8 +132,8 @@
    *  - Time off from Odoo (`limits`) closes part of the day: a morning off means new times start at
    *    14:15, an afternoon off means they end by 13:15, a full day off means none can be added.
    */
-  function sanitizeIntervals(list, recorded, limits) {
-    const out = (list || []).filter((iv) => iv && iv.in != null).map((iv) => ({ in: iv.in, out: iv.out == null ? null : iv.out }));
+  function sanitizeIntervals(list, recorded, limits, ctx) {
+    let out = (list || []).filter((iv) => iv && iv.in != null).map((iv) => ({ in: iv.in, out: iv.out == null ? null : iv.out }));
     for (const r of recorded || []) {
       if (!r || r.in == null) continue;
       let t = out.find((iv) => iv.in === r.in && !iv.inFixed);
@@ -143,6 +143,30 @@
     }
     const notes = [];
     const withNotes = (list) => { list.notes = notes; return list; };
+
+    // Today, once you have checked in: a draft can't change time that has already passed, because Odoo now
+    // shows what happened. A draft that started before now is replaced by what was recorded, and your open
+    // check-in stays open so the finish time is calculated from it; one that is entirely in the past is removed;
+    // only the part ahead stays.
+    if (ctx && ctx.isToday && ctx.now != null && (recorded || []).some((r) => r && r.in != null)) {
+      const now = ctx.now;
+      const open = out.find((iv) => iv.inFixed && iv.out == null);
+      const keep = [];
+      for (const iv of out) {
+        if (iv.inFixed || iv.fixed || iv.in >= now) { keep.push(iv); continue; }
+        if (iv.out != null && iv.out <= now) {
+          notes.push(`Your draft for ${fmt(iv.in)}–${fmt(iv.out)} was removed: that time has passed and Odoo shows what happened.`);
+        } else if (open) {
+          notes.push(`Your draft from ${fmt(iv.in)} was replaced by what Odoo recorded. Your finish time is calculated again from your check-in.`);
+        } else {
+          notes.push(`Your draft now starts at ${fmt(now)}: the earlier part has passed.`);
+          iv.in = now;
+          keep.push(iv);
+        }
+      }
+      out = keep;
+    }
+
     if (limits) {
       const said = new Set();
       const moved = (from, to, why) => {
@@ -363,11 +387,13 @@
       dayTypeNote: '',            // why some are missing
       leaveAt: null,              // earliest finish for this day (open days only)
       leaveTarget: null,          // 'week' (reaches 40h) on the last open day, 'day' (reaches 8h) on the others
+      draftEnd: null,             // your drafted check-out on this day, if any (leaveAt is the time that would reach the target)
     };
 
     // Day type and leave credit.
     const off = input.timeOffHours || 0;
     let ignoredDayType = null;
+    let ignoredCasual = false;
     if (!weekend) {
       const seen = presenceByHalf(input.intervals, R, input.isToday, now);
       day.dayTypeChoices = dayTypeChoices(seen);
@@ -410,7 +436,9 @@
       }
       day.leaveBlocks = leaveBlocks(day.dayType, R);
 
-      if (ov.casual) {
+      if (ov.casual && day.odooLeaves.length) {
+        ignoredCasual = true; // one casual leave a day, and Odoo already has it
+      } else if (ov.casual) {
         const c = { in: toMin(ov.casual.in), out: toMin(ov.casual.out) };
         day.casualErrors = casualErrors(c, input.weekday, R, day.limits);
         day.casualInput = c;
@@ -418,11 +446,12 @@
       }
     }
 
-    day.edited = planned || !!ov.casual || day.dayTypeSource === 'you';
+    day.edited = planned || (!!ov.casual && !ignoredCasual) || day.dayTypeSource === 'you';
 
     // Check-ins from Odoo always stay; time off from Odoo closes part of the day for added times.
-    day.editIntervals = sanitizeIntervals(planned ? ov.intervals : input.intervals, input.intervals, day.limits);
+    day.editIntervals = sanitizeIntervals(planned ? ov.intervals : input.intervals, input.intervals, day.limits, { isToday: input.isToday, now });
     day.editNotes = [...day.editIntervals.notes]; // what was moved or removed, to tell the user
+    if (ignoredCasual) day.editNotes.push('Casual leave was removed: Odoo already has casual leave on this day.');
     if (ignoredDayType) day.editNotes.push(`${DAY_TYPES[ignoredDayType]} was removed. ${day.dayTypeNote}`);
     const raw = day.editIntervals.map((iv) => ({ ...iv })).sort((a, b) => a.in - b.in);
 
@@ -496,6 +525,13 @@
     return last && last.estOut ? last : null;
   };
 
+  // The last end that is only a draft (you typed or filled in a check-out): it is kept as drafted in the
+  // totals, but we can still tell you the earliest time that would reach the target.
+  const draftEnd = (day) => {
+    const last = day.blocks[day.blocks.length - 1];
+    return last && !last.estOut && last.planned ? last : null;
+  };
+
   // Earliest end time for `block` in [from, to] that makes check(day) true, or null.
   function earliestEnd(day, block, from, to, check, R) {
     const original = block.out;
@@ -527,15 +563,24 @@
     // that brings the week to 40h.
     const isWorkDay = (d) => d.weekday <= 4 && d.dayType !== 'full';
     const lastWorkDay = [...days].reverse().find(isWorkDay) || null;
-    const finishDay = [...days].reverse().find((d) => isWorkDay(d) && (d.isToday || d.isFuture) && movableEnd(d)) || null;
+    const openDay = (d) => isWorkDay(d) && (d.isToday || d.isFuture);
+    let finishDay = [...days].reverse().find((d) => openDay(d) && movableEnd(d)) || null;
+    // No day with an open end left, but the last open day has a drafted check-out: it is still the finish day.
+    // Its time is a suggestion; the draft stays as drafted in the totals, so a short draft shows as short.
+    const finishFixed = !finishDay;
+    if (finishFixed) finishDay = [...days].reverse().find((d) => openDay(d) && draftEnd(d)) || null;
     let finishAt = null;
+    let finishReaches = false; // leaving at finishAt (or later) reaches the weekly target
+    let finishDraft = null;    // the drafted check-out, when the finish day has one
     if (finishDay) {
-      const block = movableEnd(finishDay);
+      const block = finishFixed ? draftEnd(finishDay) : movableEnd(finishDay);
+      const original = block.out;
       const others = sum() - finishDay.hours;
       const t = earliestEnd(finishDay, block, departureFloor(finishDay, R), latestOf(finishDay), (d) => others + d.hours >= R.weeklyTarget, R);
-      block.out = t != null ? t : Math.max(latestOf(finishDay), block.in);
+      finishReaches = t != null;
+      finishAt = t != null ? t : Math.max(latestOf(finishDay), block.in);
+      if (finishFixed) { finishDraft = original; block.out = original; } else { block.out = finishAt; }
       finish(finishDay, R);
-      finishAt = block.out;
     }
     const projected = sum();
 
@@ -543,10 +588,11 @@
     // the others reach the daily 8h. An empty check-out in the planner is calculated to this time.
     for (const d of days) {
       if (d.weekday > 4 || !(d.isToday || d.isFuture) || d.dayType === 'full') continue;
-      if (d === finishDay) { d.leaveAt = finishAt; d.leaveTarget = 'week'; continue; }
-      const block = movableEnd(d);
+      if (d === finishDay) { d.leaveAt = finishAt; d.leaveTarget = 'week'; d.draftEnd = finishDraft; continue; }
+      const block = movableEnd(d) || draftEnd(d);
       if (!block) continue;
       const original = block.out;
+      d.draftEnd = block.estOut ? null : original;
       d.leaveAt = earliestEnd(d, block, departureFloor(d, R), latestOf(d), (x) => x.hours >= R.dailyTarget, R);
       d.leaveTarget = d.leaveAt != null ? 'day' : null;
       block.out = original;
@@ -583,12 +629,15 @@
       shortfall: Math.max(0, R.weeklyTarget - projected),
       finishDay,
       finishAt,
+      finishReaches,
+      finishFixed: finishFixed && !!finishDay,
+      finishDraft,
       lastWorkDay,
       todayLeaveAt,
     };
   }
 
-  // A day is finished when what really happened is final, so a what-if on it no longer means anything:
+  // A day is finished when what really happened is final, so a draft on it no longer means anything:
   // the day is over, or today you checked out for good (every check-in has a check-out, and the last one is
   // at or after the time you have to stay until, or the counted day has ended at 18:30).
   function isDayDone(input, R, now) {
@@ -597,7 +646,7 @@
     const recorded = (input.intervals || []).filter((iv) => iv && iv.in != null);
     if (!recorded.length || recorded.some((iv) => iv.out == null)) return false;
     const lastOut = Math.max(...recorded.map((iv) => iv.out));
-    const day = buildDay(input, R, null, now); // what Odoo shows, without any what-if
+    const day = buildDay(input, R, null, now); // what Odoo shows, without any draft
     return lastOut >= departureFloor(day, R) || (now != null && now >= R.countUntil);
   }
 
@@ -606,7 +655,7 @@
   // or ontrack (the plan reaches 40h but no day is left to adjust).
   function weekSummary(week) {
     if (week.remaining <= 0) return { kind: 'done' };
-    if (week.shortfall > 0) return { kind: 'short', short: week.shortfall };
+    if (week.shortfall > 0 && !(week.finishAt != null && week.finishDay && week.finishReaches)) return { kind: 'short', short: week.shortfall };
     if (week.finishAt != null && week.finishDay) {
       return { kind: 'finish', at: week.finishAt, weekday: week.finishDay.weekday, today: !!week.finishDay.isToday };
     }

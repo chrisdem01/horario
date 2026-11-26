@@ -736,8 +736,10 @@ test('past days, finished days and weekends have no finish suggestion', () => {
   assert.equal(w.days[0].leaveAt, null); // past
   assert.equal(w.days[5].leaveAt, null); // weekend
   const fixed = weekFrom([eight, eight, eight, [], [], [], []], 3, { '2026-11-20': { intervals: [c('08:00', '17:00')] } });
-  assert.equal(fixed.days[4].leaveAt, null); // fixed times: nothing left to calculate
-  assert.equal(fixed.days[3].leaveTarget, 'week');
+  // a drafted day still gets a suggestion, and it keeps the draft end it was given
+  assert.equal(fmt(fixed.days[4].leaveAt), '17:00');
+  assert.equal(fmt(fixed.days[4].draftEnd), '17:00');
+  assert.equal(fixed.days[3].leaveTarget, 'week'); // Thursday is still the last day with an open end
 });
 
 test('checking in today: the suggestion follows the open check-in', () => {
@@ -780,14 +782,15 @@ test('button: 40h worked is done', () => {
   assert.equal(s.kind, 'done');
 });
 
-test('button: a plan that reaches 40h with every day fixed is on track', () => {
-  const fixed = { intervals: [c('08:00', '17:00')] }; // 8:00
-  const w = weekFrom([eight, eight, eight, [], [], [], []], 3, { '2026-11-19': fixed, '2026-11-20': fixed });
+test('button: a plan that reaches 40h with every remaining day off is on track', () => {
+  const off = { dayType: 'full' };
+  // Mon-Wed 24h, Thursday (today) and Friday are days off: 40h in total, nothing left to adjust
+  const w = weekFrom([eight, eight, eight, [], [], [], []], 3, { '2026-11-19': off, '2026-11-20': off });
   assert.equal(w.finishDay, null);
   assert.equal(weekSummary(w).kind, 'ontrack');
 });
 
-// ---- what-ifs end with the day
+// ---- drafts end with the day
 
 const doneInput = (pairs, extra = {}) => ({ date: '2026-11-18', weekday: 2, intervals: iv(pairs), isToday: true, isFuture: false, ...extra });
 
@@ -829,4 +832,160 @@ test('with the afternoon off in Odoo, leaving at the end of the morning core hou
 
 test('a weekend day today is not treated as finished', () => {
   assert.equal(isDayDone(doneInput([['09:00', '12:00']], { weekday: 5, date: '2026-11-21' }), R, toMin('19:00')), false);
+});
+
+// ---- casual leave from Odoo is final
+
+test('Odoo already has casual leave that day: a casual leave from the planner is not added', () => {
+  const d = dayOv([['09:00', '13:15'], ['14:15', '16:00']], { casual: { in: '16:00', out: '17:00' } },
+    { leaves: [L('10:00', '11:00', 'validate', 'Casual Leave')] });
+  assert.equal(d.odooLeaves.length, 1);
+  assert.equal(d.casual, null);
+  assert.equal(d.casualInput, undefined);
+  assert.equal(d.edited, false);
+  assert.match(d.editNotes[0], /Odoo already has casual leave on this day/);
+});
+
+test('pending casual leave in Odoo also locks the casual leave for the day', () => {
+  const d = dayOv([], { casual: { in: '10:00', out: '11:00' } }, { leaves: [L('15:00', '16:00', 'confirm', 'Casual Leave')] });
+  assert.equal(d.odooLeaves.length, 1);
+  assert.equal(d.casual, null);
+});
+
+test('without casual leave in Odoo the planner casual leave still counts', () => {
+  const d = dayOv([], { casual: { in: '10:00', out: '11:00' } }, { isFuture: true });
+  assert.equal(d.casual.in, toMin('10:00'));
+  assert.equal(d.edited, true);
+});
+
+// ---- a draft can't change the past once you have checked in today
+
+const todayAt = (pairs, now, ov, extra = {}) => buildDay(
+  { date: '2026-11-16', weekday: 0, intervals: iv(pairs), isToday: true, isFuture: false, ...extra }, R, ov, toMin(now));
+
+test('drafted 09:00-17:41, then checked in at 09:58: the check-in stands and stays open', () => {
+  const d = todayAt([['09:58', null]], '15:09', { intervals: [c('09:00', '17:41')] });
+  assert.equal(d.editIntervals.length, 1);
+  const only = d.editIntervals[0];
+  assert.equal(fmt(only.in), '09:58');
+  assert.equal(only.inFixed, true);
+  assert.equal(only.out, null); // open, so the finish time is calculated
+  assert.match(d.editNotes[0], /Your draft from 09:00 was replaced by what Odoo recorded/);
+  assert.match(d.editNotes[0], /finish time is calculated again/);
+  // time before the check-in is not counted as presence
+  assert.equal(fmt(d.blocks[0].in), '09:58');
+});
+
+test('after that, the last open day still has its finish time', () => {
+  // Mon-Wed done, today is Thursday (checked in 09:58, drafted before), Friday is a day off
+  const done = (a, b) => [[a, b]];
+  const inputs = [0, 1, 2, 3, 4, 5, 6].map((i) => ({
+    date: `2026-11-${16 + i}`, weekday: i,
+    intervals: i < 3 ? iv([['08:00', '13:15'], ['14:15', '17:00']]) : i === 3 ? iv([['09:58', null]]) : [],
+    isToday: i === 3, isFuture: i > 3,
+  }));
+  const w = computeWeek(inputs, null, toMin('15:09'), {
+    '2026-11-19': { intervals: [c('09:00', '17:41')] }, '2026-11-20': { dayType: 'full' },
+  });
+  assert.equal(w.finishDay.weekday, 3); // Thursday, today: the last open day
+  assert.ok(w.finishAt != null);
+  assert.equal(w.days[3].leaveAt, w.finishAt);
+  assert.equal(w.days[3].leaveTarget, 'week');
+});
+
+test('a draft that is entirely in the past is removed once you have checked in', () => {
+  const d = todayAt([['09:58', null]], '15:09', { intervals: [c('08:00', '09:00')] });
+  assert.equal(d.editIntervals.length, 1);
+  assert.match(d.editNotes[0], /08:00–09:00 was removed: that time has passed/);
+});
+
+test('a draft that is still ahead stays editable', () => {
+  const d = todayAt([['09:58', null]], '15:09', { intervals: [c('16:00', '18:00')] });
+  assert.equal(d.editIntervals.length, 2);
+  assert.deepEqual(d.editNotes, []);
+  const draft = d.editIntervals.find((x) => !x.inFixed);
+  assert.equal(fmt(draft.in), '16:00');
+});
+
+test('checked out for lunch: only the part of the draft that is ahead stays', () => {
+  const d = todayAt([['09:58', '12:30']], '13:00', { intervals: [c('09:00', '17:41')] });
+  const draft = d.editIntervals.find((x) => !x.inFixed && !x.fixed);
+  assert.equal(fmt(draft.in), '13:00');
+  assert.equal(fmt(draft.out), '17:41');
+  assert.match(d.editNotes[0], /Your draft now starts at 13:00/);
+});
+
+test('an open-ended draft is dropped when you are already checked in', () => {
+  const d = todayAt([['09:58', null]], '15:09', { intervals: [{ in: toMin('09:00'), out: null }] });
+  assert.equal(d.editIntervals.length, 1);
+  assert.equal(d.editIntervals[0].inFixed, true);
+});
+
+test('no check-in yet today: your drafted times are left alone', () => {
+  const d = todayAt([], '10:00', { intervals: [c('09:00', '17:00')] });
+  assert.equal(d.editIntervals.length, 1);
+  assert.deepEqual(d.editNotes, []);
+  assert.equal(fmt(d.editIntervals[0].in), '09:00');
+});
+
+test('other days are not affected', () => {
+  const future = buildDay({ date: '2026-11-17', weekday: 1, intervals: [], isToday: false, isFuture: true }, R,
+    { intervals: [c('09:00', '17:00')] }, toMin('15:00'));
+  assert.deepEqual(future.editNotes, []);
+});
+
+// ---- a drafted check-out still gets a finish suggestion
+
+const wed9 = [['08:00', '13:15'], ['14:15', '18:00']]; // 9:00
+
+test('today checked in with a drafted check-out: the finish time is still suggested', () => {
+  // Mon 8h, Tue 8h, Wed 9h, today Thu checked in 09:58 with a draft check-out 17:20, Friday off
+  const inputs = [0, 1, 2, 3, 4, 5, 6].map((i) => ({
+    date: `2026-11-${16 + i}`, weekday: i,
+    intervals: i < 2 ? iv(eight) : i === 2 ? iv(wed9) : i === 3 ? iv([['09:58', null]]) : [],
+    isToday: i === 3, isFuture: i > 3,
+  }));
+  const w = computeWeek(inputs, null, toMin('15:21'), { '2026-11-19': { intervals: [c('09:58', '17:20')] }, '2026-11-20': { dayType: 'full' } });
+  assert.equal(w.finishDay.weekday, 3);
+  assert.equal(w.finishFixed, true);
+  assert.equal(fmt(w.finishDraft), '17:20');
+  assert.equal(w.finishReaches, true);
+  assert.equal(fmt(w.finishAt), '17:58'); // 25:00 + 6:22 + 8:00 leave = 39:22, so 38 minutes more
+  // the draft stays as drafted in the totals, so it shows as short
+  assert.equal(fmt(w.projected), '39:22');
+  assert.equal(fmt(w.shortfall), '00:38');
+  assert.equal(fmt(w.days[3].leaveAt), '17:58');
+  assert.equal(fmt(w.days[3].draftEnd), '17:20');
+  // and the button says when to leave, not just "short"
+  const s = weekSummary(w);
+  assert.equal(s.kind, 'finish');
+  assert.equal(fmt(s.at), '17:58');
+});
+
+test('a draft that already reaches the target: the suggestion is not later than the draft', () => {
+  const inputs = [0, 1, 2, 3, 4, 5, 6].map((i) => ({
+    date: `2026-11-${16 + i}`, weekday: i,
+    intervals: i < 3 ? iv(eight) : i === 3 ? iv([['08:00', null]]) : [],
+    isToday: i === 3, isFuture: i > 3,
+  }));
+  const w = computeWeek(inputs, null, toMin('15:00'), { '2026-11-19': { intervals: [c('08:00', '18:00')] }, '2026-11-20': { dayType: 'full' } });
+  assert.equal(w.shortfall, 0);
+  assert.ok(w.finishAt <= toMin('18:00'));
+  assert.equal(w.finishReaches, true);
+});
+
+test('a drafted day that is not the last open day still shows its own earliest finish', () => {
+  // Wednesday (today) drafted 08:00-17:00, Thursday and Friday estimated: Friday is the last open day
+  const w = weekFrom([eight, eight, [['08:00', null]], [], [], [], []], 2, { '2026-11-18': { intervals: [c('08:00', '17:00')] } }, {}, '10:00');
+  assert.equal(w.finishDay.weekday, 4);
+  assert.equal(w.finishFixed, false);
+  assert.equal(w.days[2].leaveTarget, 'day');
+  assert.equal(fmt(w.days[2].draftEnd), '17:00');
+  assert.ok(w.days[2].leaveAt != null);
+});
+
+test('when no day has any end that can change, there is no suggestion', () => {
+  const w = weekFrom([eight, eight, eight, eight, eight, [], []], 4, null);
+  assert.equal(w.finishAt, null);
+  assert.equal(w.finishFixed, false);
 });
