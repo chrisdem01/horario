@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Horario: Odoo hours",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Shows hours worked, time left this week and your Friday leaving time on Odoo, using the FRS timesheet rules.",
   "action": {
     "default_title": "Horario: this week's hours",
