@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-11-26
+
 ### Added
 - Planner: each open day shows its own "Earliest finish" in its editor, so you don't need to type a check-out to find it out. The last open day shows the time that reaches 40h for the week, the other days the time that reaches 8h. Leaving the check-out empty uses this time, or press "Use 17:00" to fill it in as a what-if. That time then stays fixed and no longer follows your other days. When the last open day is not Friday, its row is tagged "finish day".
 - A warning on the last open day when the week can't reach 40h even if you leave as late as possible, for example "11h short of 40h, even leaving at 18:30". When no day is left to adjust (every remaining day is fixed, or the week is over), the warning goes on the last working day and says what the plan adds up to, for example "The plan adds up to 39h 19m, 41m short of 40h".
