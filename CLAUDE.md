@@ -13,7 +13,7 @@ Browser extension (Manifest V3, Chromium + Firefox) that adds an hours panel to 
 ## Rules (decided with the users; don't change without asking)
 
 - Hours = time inside 07:30–13:15 and 14:15–18:30. 13:15–14:15 never counts. Presence outside the windows is Excess.
-- Weekly target 40h, daily 8h. Friday leaving time = earliest time reaching 40h, never before core end.
+- Weekly target 40h, daily 8h. The weekly finish time is on the last open day: Friday, or an earlier weekday when the days after it are full days off (leave or WFH, planned or from Odoo) or have fixed times. It is the earliest time reaching 40h, never before core end.
 - Core hours 09:00–12:45 and 15:00–17:00 (Friday 15:00–16:00). "Leave at" times never before core end unless leave covers it.
 - Casual leave: 15-minute steps, 0:30–2:00, one continuous block per day, inside core hours.
 - Half/full day leave or WFH are time ranges (09:00–13:00, 14:30–18:30), merged with presence. No 8h cap per day: early office time plus a half day WFH can exceed 8h.
