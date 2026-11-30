@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-11-30
+
 ### Added
 - Undo for drafts. Drafts are still saved as you go, and every change now shows a short message that says exactly what changed, for example "Thu 10 Dec: casual leave 15:30–16:30 added" or "Wed 9 Dec: check-out set to 17:00". Messages stack when changes follow one another (up to four), each can be dismissed with ✕, "Clear all" removes them, and they disappear by themselves after a few seconds. Undo takes back the latest change; press it again to go further back (up to 20 changes while the panel is open). The banner also has an Undo while there is something to undo.
 - Resetting a day or the whole week can be undone too, so a reset is never a one-way door. The reset itself stays in the day's editor ("Reset to Odoo", after "Done") and in the banner ("Reset week"), not on the row, so it can't be clicked by mistake.
