@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-11-30
+
 ### Fixed
 - A full day off (leave or WFH you choose in the planner) no longer accepts custom times or casual leave, because they were added on top of the 8h of the day and the total came out too high. If you already drafted times or casual leave on that day, they are removed with a message when you choose the full day off. Half days still allow extra time.
 - Friday core hours are 15:00–17:00 like the other days, not 15:00–16:00. You can now choose casual leave on Friday until 17:00 (latest start 16:30). Leaving at 16:00 on Friday still counts as covering core hours when the week reaches 40h; if it doesn't, 16:00–17:00 is flagged as not covered. The earliest Friday finish time is unchanged (never before 16:00).
