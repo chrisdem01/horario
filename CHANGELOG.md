@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [1.9.2] - 2026-11-30
+
 ### Fixed
 - Friday core hours are 15:00–16:00 again. The Friday change in 1.9.1 (core hours to 17:00 and leaving at 16:00 counting as covered when the week reaches 40h) was not a valid rule and is removed. Casual leave on Friday can again only be placed until 16:00 (latest start 15:30), and the note under the table says "Friday until 16:00" again. The fix for full days off from 1.9.1 stays.
 
