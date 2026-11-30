@@ -279,7 +279,7 @@
   function casualFieldsHtml(d, R, ov) {
     const C = globalThis.HorarioCalc;
     const L = d.limits || {};
-    if (L.none) return '<span class="hint">The whole day is time off in Odoo.</span>';
+    if (L.none) return '<span class="hint">Full day off: no casual leave.</span>';
     if (d.odooLeaves.length) {
       // Casual leave from Odoo is final, and a day has one casual block: nothing to edit or add.
       return d.odooLeaves.map((l) => `<span class="lockrow">${LOCK}<span class="sr-only">Locked: </span><span><b>${esc(l.name)}</b> · ${range(l.in, l.out)}${l.pending ? ' · pending' : ' · approved'}</span></span>`).join(' ')
@@ -338,7 +338,7 @@
           .map((k) => `<option value="${k === 'normal' ? '' : k}"${(ov.dayType || '') === (k === 'normal' ? '' : k) ? ' selected' : ''}>${esc(DAY_TYPES[k])}</option>`).join('')}</select>
         ${d.dayTypeNote ? `<span class="hint">${esc(d.dayTypeNote)}</span>` : ''}
         ${tip(`Leave or work from home counts as morning ${range(R.leaveMorningIn, R.leaveMorningOut)} or afternoon ${range(R.leaveAfternoonIn, R.leaveAfternoonOut)} (4h each)`)}`;
-    const timesHint = L.none ? '<span class="hint">The whole day is time off in Odoo, so no times can be added.</span>'
+    const timesHint = L.none ? '<span class="hint">Full day off: no times can be added.</span>'
       : L.from != null ? `<span class="hint">The morning is time off in Odoo. New times start at ${fmt(L.from)} or later.</span>`
       : L.to != null ? `<span class="hint">The afternoon is time off in Odoo. New times end by ${fmt(L.to)}.</span>`
       : tip('Check-out is optional. If empty, it is calculated.');
@@ -450,7 +450,7 @@
       ${leavesError ? `<div class="legend warn">${esc(leavesError)}</div>` : ''}
       <div class="legend"><span class="est">09:00</span> estimated &nbsp; <span class="chip lv">leave / WFH</span> <span class="chip cas">casual leave</span> <span class="chip lv pendc">requested, not approved</span> <span class="chip lv">${LOCK}approved in Odoo · final</span></div>
       <div class="note">Counts ${range(R.countFrom, R.morningEnd)} and ${range(R.afternoonStart, R.countUntil)}; ${range(R.morningEnd, R.afternoonStart)} never counts. Time in the office outside these windows is Excess.
-        Core hours ${range(R.coreMorningStart, R.coreMorningEnd)} and ${range(R.coreAfternoonStart, R.coreAfternoonEnd)} (Friday until ${fmt(R.coreAfternoonEndFriday)}).</div>`;
+        Core hours ${range(R.coreMorningStart, R.coreMorningEnd)} and ${range(R.coreAfternoonStart, R.coreAfternoonEnd)}. On Friday you can leave at ${fmt(R.fridayEarliestLeave)} if the week reaches ${dur(R.weeklyTarget)}.</div>`;
 
     if (isCurrent) {
       // The button answers "when can I finish?", the same number as the finish card, and flags your drafts.

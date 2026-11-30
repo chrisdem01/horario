@@ -22,7 +22,7 @@
     coreMorningEnd: '12:45',
     coreAfternoonStart: '15:00',
     coreAfternoonEnd: '17:00',     // Monday-Thursday
-    coreAfternoonEndFriday: '16:00',
+    fridayEarliestLeave: '16:00',  // Friday: leaving at 16:00 still counts as covering core hours, if the week reaches 40h
     defaultIn: '09:00',            // assumed arrival on days not yet worked
     dailyTarget: '08:00',
     weeklyTarget: '40:00',
@@ -83,7 +83,7 @@
 
   const coreWindows = (weekday, R) => [
     [R.coreMorningStart, R.coreMorningEnd],
-    [R.coreAfternoonStart, weekday === 4 ? R.coreAfternoonEndFriday : R.coreAfternoonEnd],
+    [R.coreAfternoonStart, R.coreAfternoonEnd], // the same every day: Friday's early leave is a separate allowance
   ];
 
   const overlap = (a, b, c, d) => Math.max(0, Math.min(b, d) - Math.max(a, c));
@@ -188,7 +188,7 @@
       }
       if (limits.none) {
         const kept = out.filter((iv) => iv.inFixed);
-        if (kept.length < out.length) notes.push('The whole day is time off in Odoo, so the times you added were removed.');
+        if (kept.length < out.length) notes.push('This is a full day off, so the times you added were removed.');
         return withNotes(kept);
       }
     }
@@ -256,7 +256,7 @@
   function casualErrors(c, weekday, R, limits) {
     if (!c || c.in == null || c.out == null) return ['Enter a start and an end time.'];
     const errors = [];
-    if (limits && limits.none) errors.push('The whole day is already time off in Odoo.');
+    if (limits && limits.none) errors.push("This is a full day off, so casual leave can't be added.");
     if (limits && limits.from != null && c.in < limits.from) errors.push(`The morning is already time off in Odoo. Start at ${fmt(limits.from)} or later.`);
     if (limits && limits.to != null && c.out > limits.to) errors.push(`The afternoon is already time off in Odoo. End by ${fmt(limits.to)}.`);
     const len = c.out - c.in;
@@ -273,7 +273,8 @@
   // Latest core time you must stay until (or the start of casual leave that covers the end of core hours).
   function departureFloor(day, R) {
     const core = coreWindows(day.weekday, R);
-    const end = day.dayType === 'half-pm' ? core[0][1] : core[1][1];
+    // Friday: you may leave at 16:00 and it still counts as core hours, as long as the week reaches 40h.
+    const end = day.dayType === 'half-pm' ? core[0][1] : (day.weekday === 4 ? R.fridayEarliestLeave : core[1][1]);
     const c = casualRanges(day).find((x) => x.out >= end && x.in < end);
     return c ? c.in : end;
   }
@@ -393,7 +394,7 @@
     // Day type and leave credit.
     const off = input.timeOffHours || 0;
     let ignoredDayType = null;
-    let ignoredCasual = false;
+    let ignoredCasual = null; // 'full' or 'odoo': why a casual leave from the planner was dropped
     if (!weekend) {
       const seen = presenceByHalf(input.intervals, R, input.isToday, now);
       day.dayTypeChoices = dayTypeChoices(seen);
@@ -431,13 +432,17 @@
       } else if (ov.dayType && day.dayTypeChoices.includes(ov.dayType)) {
         day.dayType = ov.dayType;
         day.dayTypeSource = 'you';
+        // A full day off already counts 8h: custom times or casual leave on top would add up wrongly.
+        if (ov.dayType === 'full') day.limits = { none: true };
       } else if (ov.dayType) {
         ignoredDayType = ov.dayType; // chosen earlier, but your check-ins now rule it out
       }
       day.leaveBlocks = leaveBlocks(day.dayType, R);
 
-      if (ov.casual && day.odooLeaves.length) {
-        ignoredCasual = true; // one casual leave a day, and Odoo already has it
+      if (ov.casual && day.dayType === 'full') {
+        ignoredCasual = 'full'; // a full day off has no room for casual leave
+      } else if (ov.casual && day.odooLeaves.length) {
+        ignoredCasual = 'odoo'; // one casual leave a day, and Odoo already has it
       } else if (ov.casual) {
         const c = { in: toMin(ov.casual.in), out: toMin(ov.casual.out) };
         day.casualErrors = casualErrors(c, input.weekday, R, day.limits);
@@ -451,7 +456,7 @@
     // Check-ins from Odoo always stay; time off from Odoo closes part of the day for added times.
     day.editIntervals = sanitizeIntervals(planned ? ov.intervals : input.intervals, input.intervals, day.limits, { isToday: input.isToday, now });
     day.editNotes = [...day.editIntervals.notes]; // what was moved or removed, to tell the user
-    if (ignoredCasual) day.editNotes.push('Casual leave was removed: Odoo already has casual leave on this day.');
+    if (ignoredCasual) day.editNotes.push(ignoredCasual === 'full' ? 'Casual leave was removed: this is a full day off.' : 'Casual leave was removed: Odoo already has casual leave on this day.');
     if (ignoredDayType) day.editNotes.push(`${DAY_TYPES[ignoredDayType]} was removed. ${day.dayTypeNote}`);
     const raw = day.editIntervals.map((iv) => ({ ...iv })).sort((a, b) => a.in - b.in);
 
@@ -617,6 +622,14 @@
           : counted([...withLeave, now], R) - counted(withLeave, R);
       }
       todayLeaveAt = d.leaveAt; // the last open day reaches the weekly target, the others the daily 8h
+    }
+
+    // Friday policy: core hours are 15:00-17:00 on Friday too, but leaving at 16:00 still counts as covering
+    // them when the week reaches 40h. Only the part after 16:00 is excused, and only then.
+    if (projected >= R.weeklyTarget) {
+      for (const d of days) {
+        if (d.friday) d.gaps = d.gaps.map(([a, b]) => [a, Math.min(b, R.fridayEarliestLeave)]).filter(([a, b]) => b > a);
+      }
     }
 
     return {
