@@ -14,9 +14,9 @@ It uses the same rules as the old MRL FRS timesheet app:
 | Rule | Value |
 |---|---|
 | Counted time | 07:30–13:15 and 14:15–18:30. 13:15–14:15 never counts. Time outside these windows is *Excess*. |
-| Core hours | 09:00–12:45 and 15:00–17:00 (Friday 15:00–16:00). Any time not covered is flagged. |
+| Core hours | 09:00–12:45 and 15:00–17:00, every day. Any time not covered is flagged. On Friday you can leave at 16:00 and it still counts as covering core hours, if the week reaches 40h. |
 | Earliest finish today | when you reach 8h, but not before core hours end |
-| Last open day | Friday, or the last earlier weekday that isn't a full day off. The earliest time that brings the week to 40h, not before core hours end (16:00 on Friday) |
+| Last open day | Friday, or the last earlier weekday that isn't a full day off. The earliest time that brings the week to 40h, not before core hours end (17:00 Monday to Thursday, 16:00 on Friday) |
 | Half day leave / WFH | 4h (09:00–13:00 or 14:30–18:30), merged with check-in times so it never counts twice |
 | Full day leave / WFH | 8h |
 | Time off from Odoo | approved and pending requests are read with their exact times; pending ones can be switched off |
@@ -30,7 +30,7 @@ The rules are in `src/calc.js` (`DEFAULT_RULES`).
 Click any day in the panel to change it. Changes are saved only in your browser; Odoo is never changed.
 - **Earliest finish:** every open day shows the earliest time you can leave. On the last open day it reaches 40h for the week, on the others 8h. An empty check-out is calculated to this time. If you drafted a check-out, the suggestion is shown next to it ("your draft leaves at 17:20") and your draft stays as drafted in the totals; "Use 17:00" fills it in as a draft that then stays fixed.
 - **Times:** add check-in/check-out times. Leave a check-out empty and it is calculated. Once you have checked in today, a draft can't change time that has already passed: your check-in stands and the finish time is calculated from it. Only the check-out and anything still ahead stay editable. Times you checked in and out at in Odoo are locked: they can't be changed or removed. A check-in that is still open can get its check-out.
-- **Day type:** set a half or full day of leave or WFH, unless Odoo already has time off that day. Only possible choices are listed: if you checked in this morning you can't take the morning off, and the same for the afternoon. Time off from Odoo is locked, and new times stay in the part of the day you work: after a morning off they start at 14:15, after an afternoon off they end by 13:15, and on a full day off none can be added.
+- **Day type:** set a half or full day of leave or WFH, unless Odoo already has time off that day. A full day off counts exactly 8h, so no custom times or casual leave can be added to it. Only possible choices are listed: if you checked in this morning you can't take the morning off, and the same for the afternoon. Time off from Odoo is locked, and new times stay in the part of the day you work: after a morning off they start at 14:15, after an afternoon off they end by 13:15, and on a full day off none can be added.
 - **Casual leave:** choose a start time and a length. Only valid choices are offered, and it can't be placed on a part of the day that is already time off in Odoo. If Odoo already has casual leave that day it is locked, because a day has one casual leave.
 
 Days that are finished can't be planned: what Odoo recorded can't be changed there.
