@@ -39,7 +39,7 @@ Approved time off from Odoo is final: the day is tinted green with a lock and an
 
 Your changes are marked "draft": they are only on your screen and never reach Odoo. Durations are written like `6h 19m`, clock times like `17:00`.
 
-"Reset to Odoo" undoes one day; "Reset week" undoes the whole week. Drafts are removed automatically once a day is finished: when it is over, or when Odoo has your final check-out today.
+Drafts are saved as you go. Each change shows a message that says what changed (for example "Thu 10 Dec: casual leave 15:30–16:30 added"). Messages stack, can be dismissed with ✕ or "Clear all", and fade out by themselves. Undo, on the latest message and in the banner, takes back the last change (press it again to go further back). "Reset to Odoo" in the day's editor discards that day's draft, and "Reset week" in the banner discards the whole week. Resets can be undone too. Drafts are removed automatically once a day is finished: when it is over, or when Odoo has your final check-out today.
 
 ## Privacy
 
