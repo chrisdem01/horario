@@ -22,7 +22,7 @@
     coreMorningEnd: '12:45',
     coreAfternoonStart: '15:00',
     coreAfternoonEnd: '17:00',     // Monday-Thursday
-    fridayEarliestLeave: '16:00',  // Friday: leaving at 16:00 still counts as covering core hours, if the week reaches 40h
+    coreAfternoonEndFriday: '16:00',
     defaultIn: '09:00',            // assumed arrival on days not yet worked
     dailyTarget: '08:00',
     weeklyTarget: '40:00',
@@ -83,7 +83,7 @@
 
   const coreWindows = (weekday, R) => [
     [R.coreMorningStart, R.coreMorningEnd],
-    [R.coreAfternoonStart, R.coreAfternoonEnd], // the same every day: Friday's early leave is a separate allowance
+    [R.coreAfternoonStart, weekday === 4 ? R.coreAfternoonEndFriday : R.coreAfternoonEnd],
   ];
 
   const overlap = (a, b, c, d) => Math.max(0, Math.min(b, d) - Math.max(a, c));
@@ -273,8 +273,7 @@
   // Latest core time you must stay until (or the start of casual leave that covers the end of core hours).
   function departureFloor(day, R) {
     const core = coreWindows(day.weekday, R);
-    // Friday: you may leave at 16:00 and it still counts as core hours, as long as the week reaches 40h.
-    const end = day.dayType === 'half-pm' ? core[0][1] : (day.weekday === 4 ? R.fridayEarliestLeave : core[1][1]);
+    const end = day.dayType === 'half-pm' ? core[0][1] : core[1][1];
     const c = casualRanges(day).find((x) => x.out >= end && x.in < end);
     return c ? c.in : end;
   }
@@ -622,14 +621,6 @@
           : counted([...withLeave, now], R) - counted(withLeave, R);
       }
       todayLeaveAt = d.leaveAt; // the last open day reaches the weekly target, the others the daily 8h
-    }
-
-    // Friday policy: core hours are 15:00-17:00 on Friday too, but leaving at 16:00 still counts as covering
-    // them when the week reaches 40h. Only the part after 16:00 is excused, and only then.
-    if (projected >= R.weeklyTarget) {
-      for (const d of days) {
-        if (d.friday) d.gaps = d.gaps.map(([a, b]) => [a, Math.min(b, R.fridayEarliestLeave)]).filter(([a, b]) => b > a);
-      }
     }
 
     return {

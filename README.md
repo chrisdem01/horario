@@ -14,9 +14,9 @@ It uses the same rules as the old MRL FRS timesheet app:
 | Rule | Value |
 |---|---|
 | Counted time | 07:30–13:15 and 14:15–18:30. 13:15–14:15 never counts. Time outside these windows is *Excess*. |
-| Core hours | 09:00–12:45 and 15:00–17:00, every day. Any time not covered is flagged. On Friday you can leave at 16:00 and it still counts as covering core hours, if the week reaches 40h. |
+| Core hours | 09:00–12:45 and 15:00–17:00 (Friday 15:00–16:00). Any time not covered is flagged. |
 | Earliest finish today | when you reach 8h, but not before core hours end |
-| Last open day | Friday, or the last earlier weekday that isn't a full day off. The earliest time that brings the week to 40h, not before core hours end (17:00 Monday to Thursday, 16:00 on Friday) |
+| Last open day | Friday, or the last earlier weekday that isn't a full day off. The earliest time that brings the week to 40h, not before core hours end (16:00 on Friday) |
 | Half day leave / WFH | 4h (09:00–13:00 or 14:30–18:30), merged with check-in times so it never counts twice |
 | Full day leave / WFH | 8h |
 | Time off from Odoo | approved and pending requests are read with their exact times; pending ones can be switched off |
