@@ -155,6 +155,14 @@
       .notice { font-size: 12px; border-left: 3px solid var(--accent); background: var(--bg); padding: 4px 8px; border-radius: 4px; }
       .notice:empty { display: none; }
       .suggest { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--accent); }
+      .toasts { position: sticky; bottom: 0; margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+      .toasts:empty { display: none; }
+      .toast { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; border-radius: 8px;
+               background: var(--fg); color: var(--bg); font-size: 12px; box-shadow: 0 4px 12px rgba(0,0,0,.25); }
+      .toast-text { flex: 1; }
+      .toast .small { background: transparent; color: inherit; border-color: currentColor; }
+      .toast .x { border-color: transparent; padding: 0 6px; }
+      .toasts-clear { align-self: flex-end; background: var(--bg); border-radius: 6px; padding: 1px 6px; }
       .toolbar { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: flex-end; margin: -4px 0 6px; }
       /* Explanations float over the content instead of pushing it down. */
       .tip { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
@@ -193,6 +201,7 @@
           <button class="icon close" title="Close" aria-label="Close">✕</button>
         </header>
         <div class="body" aria-busy="true"></div>
+        <div class="toasts" role="status" aria-live="polite"></div>
       </section>
     </div>`;
 
@@ -201,6 +210,7 @@
   const body = $('.body');
   const fabText = $('.fab-text');
   const fabTag = $('.fab-tag');
+  const toastsEl = $('.toasts');
 
   let session = null;
   let currentMonday = null;
@@ -384,7 +394,7 @@
         : `<button type="button" class="daybtn" aria-expanded="${openDate === d.date}" title="Plan this day"><span class="chev" aria-hidden="true">${openDate === d.date ? '▾' : '▸'}</span><span>${dayText}</span></button>`;
       if (final) label += ` <span class="tag final" title="Approved in Odoo. This time off is final and can't be changed here.">${LOCK}Approved</span>`;
       if (week.finishDay && week.finishDay.date === d.date && d.weekday < 4) label += ' <span class="tag" title="The last day you can still adjust. Its finish time brings the week to 40h.">finish day</span>';
-      if (d.edited) label += ' <span class="tag plan" title="Draft: only on your screen, not in Odoo.">draft</span>';
+      if (d.edited) label += ` <span class="tag plan" title="Draft: only on your screen, not in Odoo.">draft</span>`;
       const times = d.kind === 'absent'
         ? '<span class="tag">No check-ins</span>'
         : d.blocks.map(blockHtml).join('') + creditHtml(d);
@@ -431,7 +441,7 @@
       : week.inProgress ? dur(leftLive) + ' counting time in progress' : '&nbsp;';
 
     body.innerHTML = `
-      ${editedCount ? `<div class="banner"><span>Includes your draft changes on ${editedCount} day${editedCount > 1 ? 's' : ''}. Odoo is not changed.</span><button class="small" data-act="reset-week">Reset week</button></div>` : ''}
+      ${editedCount ? `<div class="banner"><span>Includes your draft changes on ${editedCount} day${editedCount > 1 ? 's' : ''}. Odoo is not changed.</span>${undoStack.length ? '<button class="small" data-act="undo">Undo</button>' : ''}<button class="small" data-act="reset-week">Reset week</button></div>` : ''}
       <div class="cards">
         <div class="card"><div class="label">Worked so far</div><div class="value">${dur(week.worked)}</div><div class="sub">${week.inProgress ? '+ ' + dur(week.inProgress) + ' in progress' : 'finished blocks'}</div></div>
         <div class="card"><div class="label">Left to ${dur(R.weeklyTarget)}</div><div class="value ${week.remaining > 0 ? '' : 'ok'}">${dur(Math.max(0, week.remaining))}</div><div class="sub">${leftSub}</div></div>
@@ -562,7 +572,109 @@
   let pointerDown = false;
   let redrawPending = false;
 
-  function commit(date, ov, deferRedraw) {
+  // Drafts are saved as you go. Each change keeps what the day looked like before, so the last changes can be undone,
+  // and says what it changed in a short message. Messages stack, can be dismissed, and expire by themselves.
+  const undoStack = [];  // { id, before, text }
+  let toasts = [];       // { id, text, entryId, timer }
+  let nextId = 1;
+  const clone = (x) => (x == null ? null : JSON.parse(JSON.stringify(x)));
+
+  function renderToasts() {
+    const top = undoStack.length ? undoStack[undoStack.length - 1].id : null; // only the latest change can be undone
+    toastsEl.innerHTML = (toasts.length > 1 ? '<button type="button" class="link toasts-clear" data-toast="clear">Clear all</button>' : '')
+      + toasts.map((t) => `<div class="toast"><span class="toast-text">${esc(t.text)}</span>${t.entryId != null && t.entryId === top ? '<button type="button" class="small" data-toast="undo">Undo</button>' : ''}<button type="button" class="small x" data-toast="dismiss" data-id="${t.id}" aria-label="Dismiss this message">✕</button></div>`).join('');
+  }
+  function removeToast(id, render = true) {
+    const i = toasts.findIndex((t) => t.id === id);
+    if (i < 0) return;
+    clearTimeout(toasts[i].timer);
+    toasts.splice(i, 1);
+    if (render) renderToasts();
+  }
+  function clearToasts() { toasts.forEach((t) => clearTimeout(t.timer)); toasts = []; renderToasts(); }
+  function addToast(text, entryId = null) {
+    const t = { id: nextId++, text, entryId };
+    t.timer = setTimeout(() => removeToast(t.id), 10000);
+    toasts.push(t);
+    while (toasts.length > 4) removeToast(toasts[0].id, false);
+    renderToasts();
+  }
+  function pushUndo(before, text) {
+    const entry = { id: nextId++, before, text };
+    undoStack.push(entry);
+    if (undoStack.length > 20) undoStack.shift();
+    addToast(text, entry.id);
+  }
+  function undo() {
+    const entry = undoStack.pop();
+    if (!entry) return;
+    for (const [date, prev] of Object.entries(entry.before)) { if (prev == null) delete overrides[date]; else overrides[date] = prev; }
+    toasts.filter((t) => t.entryId === entry.id).forEach((t) => removeToast(t.id, false));
+    notice = null;
+    saveOverrides();
+    recompute();
+    addToast(`Undone: ${entry.text}`);
+  }
+  toastsEl.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-toast]');
+    if (!b) return;
+    if (b.dataset.toast === 'undo') undo();
+    else if (b.dataset.toast === 'dismiss') removeToast(Number(b.dataset.id));
+    else if (b.dataset.toast === 'clear') clearToasts();
+  });
+
+  // A short, specific description of what changed on a day, e.g. "Thu 10 Dec: casual leave 10:00–11:00 added".
+  function dayLabel(date) {
+    const day = lastWeek && lastWeek.days.find((x) => x.date === date);
+    return day ? `${DAY_NAMES[day.weekday]} ${prettyDate(date)}` : prettyDate(date);
+  }
+  function describeChange(date, prev, next, prevIntervals) {
+    const label = dayLabel(date);
+    if (!next) return `${label}: draft cleared`;
+    const a = prev || {};
+    const parts = [];
+    if ((a.dayType || '') !== (next.dayType || '')) parts.push(next.dayType ? `set to ${DAY_TYPES[next.dayType]}` : 'back to a normal day');
+    const pc = a.casual;
+    const nc = next.casual;
+    if (!pc && nc) parts.push(`casual leave ${nc.in}–${nc.out} added`);
+    else if (pc && !nc) parts.push('casual leave removed');
+    else if (pc && nc && (pc.in !== nc.in || pc.out !== nc.out)) parts.push(`casual leave changed to ${nc.in}–${nc.out}`);
+    if (Array.isArray(next.intervals)) {
+      const key = (iv) => `${iv.in}-${iv.out == null ? '' : iv.out}`;
+      const text = (iv) => (iv.out == null ? `${fmt(iv.in)}–…` : range(iv.in, iv.out));
+      const before = (prevIntervals || []).map(key);
+      const after = next.intervals.map(key);
+      const added = next.intervals.filter((iv) => !before.includes(key(iv)));
+      const removed = (prevIntervals || []).filter((iv) => !after.includes(key(iv)));
+      if (added.length === 1 && removed.length === 1) {
+        const x = added[0];
+        const y = removed[0];
+        if (x.in === y.in) parts.push(x.out == null ? 'check-out cleared' : `check-out set to ${fmt(x.out)}`);
+        else if (x.out === y.out) parts.push(`check-in set to ${fmt(x.in)}`);
+        else parts.push(`time changed to ${text(x)}`);
+      } else {
+        for (const iv of added) parts.push(`time ${text(iv)} added`);
+        for (const iv of removed) parts.push(`time ${text(iv)} removed`);
+      }
+    }
+    return `${label}: ${parts.length ? parts.join(', ') : 'draft updated'}`;
+  }
+
+  function resetDay(date) {
+    if (!overrides[date]) return;
+    const before = { [date]: clone(overrides[date]) };
+    delete overrides[date];
+    notice = null;
+    if (casualOpenDate === date) casualOpenDate = null;
+    saveOverrides();
+    recompute();
+    pushUndo(before, `${dayLabel(date)}: reset to Odoo`);
+  }
+
+  function commit(date, ov, deferRedraw, message) {
+    const prev = clone(overrides[date]);
+    const shown = lastWeek && lastWeek.days.find((x) => x.date === date);
+    const prevIntervals = shown ? shown.editIntervals.map((iv) => ({ in: iv.in, out: iv.out })) : [];
     if (notice && notice.date === date) notice = null;
     const clean = {};
     if (Array.isArray(ov.intervals)) clean.intervals = ov.intervals;
@@ -579,6 +691,9 @@
         if (!Object.keys(overrides[date]).length) delete overrides[date];
         notice = { date, msgs: day.editNotes };
       }
+    }
+    if (JSON.stringify(prev) !== JSON.stringify(overrides[date] == null ? null : overrides[date])) {
+      pushUndo({ [date]: prev }, message || describeChange(date, prev, overrides[date] == null ? null : overrides[date], prevIntervals));
     }
     saveOverrides();
     if (deferRedraw) redrawPending = true; else recompute();
@@ -673,19 +788,25 @@
       e.stopPropagation();
       const act = btn.dataset.act;
       if (act === 'retry') { load(); return; }
+      if (act === 'undo') { undo(); return; }
       if (act === 'open-casual') {
         casualOpenDate = btn.closest('tr.editor').dataset.date; recompute();
         const t = body.querySelector('tr.editor [data-f="cstart"]'); if (t) t.focus(); return;
       }
       if (act === 'reset-week') {
-        for (const d of inputs) delete overrides[d.date];
-        saveOverrides(); recompute(); return;
+        const before = {};
+        for (const d of inputs) if (overrides[d.date]) { before[d.date] = clone(overrides[d.date]); delete overrides[d.date]; }
+        if (!Object.keys(before).length) return;
+        notice = null;
+        saveOverrides(); recompute();
+        const n = Object.keys(before).length;
+        pushUndo(before, `Week reset to Odoo (${n} day${n > 1 ? 's' : ''})`); return;
       }
       const ed = btn.closest('tr.editor');
       if (!ed) return;
       const { date, ov, ins, outs } = readEditor(ed);
       if (act === 'done') { openDate = null; notice = null; casualOpenDate = null; recompute(); focusDay(date); return; }
-      if (act === 'reset') { delete overrides[date]; notice = null; casualOpenDate = null; saveOverrides(); recompute(); focusDay(date); return; }
+      if (act === 'reset') { resetDay(date); focusDay(date); return; }
       if (act === 'clear-casual') {
         delete ov.casual; casualOpenDate = null; commit(date, ov);
         const t = body.querySelector('tr.editor [data-act="open-casual"]'); if (t) t.focus(); return;
@@ -698,7 +819,7 @@
         const t = day.leaveAt;
         const wasFinishDay = lastWeek.finishDay && lastWeek.finishDay.date === date;
         ov.intervals = day.blocks.map((b) => ({ in: b.in, out: b === last ? t : b.out }));
-        commit(date, ov);
+        commit(date, ov, false, `${dayLabel(date)}: check-out set to ${fmt(t)}`);
         // Say where the finish time is now, only if it really moved to another day.
         const movedTo = wasFinishDay && lastWeek.finishDay && lastWeek.finishDay.date !== date ? lastWeek.finishDay : null;
         notice = { date, msgs: [`Check-out set to ${fmt(t)}. It no longer follows your other days; "Reset to Odoo" makes it automatic again.${movedTo ? ` The finish time now follows ${DAY_FULL[movedTo.weekday]}.` : ''}`] };
@@ -736,7 +857,7 @@
   function toggle(open) {
     panel.hidden = open == null ? !panel.hidden : !open;
     $('.fab').setAttribute('aria-expanded', String(!panel.hidden));
-    if (!panel.hidden) { load(); panel.focus(); } else { $('.fab').focus(); }
+    if (!panel.hidden) { load(); panel.focus(); } else { clearToasts(); $('.fab').focus(); }
   }
 
   $('.fab').addEventListener('click', () => toggle());
