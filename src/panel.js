@@ -450,7 +450,7 @@
       ${leavesError ? `<div class="legend warn">${esc(leavesError)}</div>` : ''}
       <div class="legend"><span class="est">09:00</span> estimated &nbsp; <span class="chip lv">leave / WFH</span> <span class="chip cas">casual leave</span> <span class="chip lv pendc">requested, not approved</span> <span class="chip lv">${LOCK}approved in Odoo · final</span></div>
       <div class="note">Counts ${range(R.countFrom, R.morningEnd)} and ${range(R.afternoonStart, R.countUntil)}; ${range(R.morningEnd, R.afternoonStart)} never counts. Time in the office outside these windows is Excess.
-        Core hours ${range(R.coreMorningStart, R.coreMorningEnd)} and ${range(R.coreAfternoonStart, R.coreAfternoonEnd)}. On Friday you can leave at ${fmt(R.fridayEarliestLeave)} if the week reaches ${dur(R.weeklyTarget)}.</div>`;
+        Core hours ${range(R.coreMorningStart, R.coreMorningEnd)} and ${range(R.coreAfternoonStart, R.coreAfternoonEnd)} (Friday until ${fmt(R.coreAfternoonEndFriday)}).</div>`;
 
     if (isCurrent) {
       // The button answers "when can I finish?", the same number as the finish card, and flags your drafts.

@@ -167,8 +167,7 @@ test('casual leave: 15-minute steps, 30 min to 2h, within core hours', () => {
   assert.match(casualErrors(c('09:00', '11:15'), 0, R).join(), /Maximum/);
   assert.match(casualErrors(c('09:10', '10:10'), 0, R).join(), /15-minute/);
   assert.match(casualErrors(c('12:30', '13:30'), 0, R).join(), /core hours/);
-  assert.deepEqual(casualErrors(c('16:00', '17:00'), 4, R), []); // Friday core hours run to 17:00 too
-  assert.match(casualErrors(c('17:00', '17:30'), 4, R).join(), /core hours/);
+  assert.match(casualErrors(c('15:00', '17:00'), 4, R).join(), /core hours/); // Friday core ends 16:00
   assert.deepEqual(casualErrors(c('15:00', '16:00'), 4, R), []);
 });
 
@@ -549,11 +548,10 @@ test('casual leave choices: starts inside core hours, lengths that still fit', (
   assert.deepEqual(casualLengths(toMin('13:00'), 0, R), []);
 });
 
-test('casual leave choices on Friday afternoon are the same as other days (core hours to 17:00)', () => {
+test('casual leave choices on Friday afternoon stop at 16:00', () => {
   const starts = casualStarts(4, R).map(fmt);
-  assert.ok(starts.includes('16:30') && !starts.includes('16:45'));
-  assert.deepEqual(casualStarts(4, R), casualStarts(0, R));
-  assert.deepEqual(casualLengths(toMin('15:00'), 4, R).map(fmt), ['00:30', '00:45', '01:00', '01:15', '01:30', '01:45', '02:00']);
+  assert.ok(starts.includes('15:30') && !starts.includes('15:45'));
+  assert.deepEqual(casualLengths(toMin('15:00'), 4, R).map(fmt), ['00:30', '00:45', '01:00']);
 });
 
 test('casual leave choices respect time off from Odoo', () => {
@@ -822,7 +820,7 @@ test('today: left before the stay-until time, finished once the counted day has 
   assert.equal(isDayDone(early, R, toMin('18:30')), true);
 });
 
-test('Friday is finished once you have left at 16:00 or later, the earliest Friday leaving time', () => {
+test('Friday is finished by 16:00, the end of its core hours', () => {
   const fri = { weekday: 4, date: '2026-11-20' };
   assert.equal(isDayDone(doneInput([['08:00', '13:00'], ['14:00', '16:05']], fri), R, toMin('16:10')), true);
   assert.equal(isDayDone(doneInput([['08:00', '13:00'], ['14:00', '15:30']], fri), R, toMin('15:40')), false);
@@ -991,55 +989,6 @@ test('when no day has any end that can change, there is no suggestion', () => {
   const w = weekFrom([eight, eight, eight, eight, eight, [], []], 4, null);
   assert.equal(w.finishAt, null);
   assert.equal(w.finishFixed, false);
-});
-
-// ---- Friday core hours are 15:00-17:00; leaving at 16:00 is allowed when the week reaches 40h
-
-const gapsOf = (w, i) => w.days[i].gaps.map(([a, b]) => fmt(a) + '-' + fmt(b));
-
-test('core hours are the same on Friday: 09:00-12:45 and 15:00-17:00', () => {
-  assert.deepEqual(R && require('../src/calc.js').coreWindows(4, R), require('../src/calc.js').coreWindows(0, R));
-  assert.equal(fmt(require('../src/calc.js').coreWindows(4, R)[1][1]), '17:00');
-});
-
-test('Friday leaving time is still never before 16:00', () => {
-  const w = weekFrom([wed9, wed9, wed9, wed9, [], [], []], 4, null); // plenty of hours already
-  assert.equal(fmt(w.finishAt), '16:00');
-});
-
-test('Friday: leaving at 16:00 with the week at 40h leaves no core-hours warning', () => {
-  // Mon-Wed 8h + Thu 9h = 33h, Friday 08:00-16:00 = 7h: exactly 40h
-  const w = weekFrom([eight, eight, eight, wed9, [['08:00', '16:00']], [], []], 4, null, {}, '16:30');
-  assert.equal(fmt(w.projected), '40:00');
-  assert.deepEqual(gapsOf(w, 4), []);
-});
-
-test('Friday: leaving at 16:00 with the week under 40h still flags 16:00-17:00', () => {
-  // one hour less on Thursday: 39h
-  const w = weekFrom([eight, eight, eight, eight, [['08:00', '16:00']], [], []], 4, null, {}, '16:30');
-  assert.equal(fmt(w.projected), '39:00');
-  assert.deepEqual(gapsOf(w, 4), ['16:00-17:00']);
-});
-
-test('Friday: only the part after 16:00 is excused, leaving earlier is still flagged', () => {
-  // 36h Mon-Thu + Friday 08:00-15:00 (6h) = 42h, but 15:00-16:00 is not covered
-  const w = weekFrom([wed9, wed9, wed9, wed9, [['08:00', '15:00']], [], []], 4, null, {}, '15:30');
-  assert.ok(w.projected >= toMin('40:00'));
-  assert.deepEqual(gapsOf(w, 4), ['15:00-16:00']);
-});
-
-test('Monday to Thursday get no early-leave allowance', () => {
-  const w = weekFrom([wed9, wed9, wed9, [['08:00', '16:00']], [], [], []], 3, null, {}, '16:30');
-  assert.deepEqual(gapsOf(w, 3), ['16:00-17:00']);
-});
-
-test('Friday casual leave 16:00-17:00 is allowed and lets you leave at 16:00', () => {
-  const inputs = [0, 1, 2, 3, 4, 5, 6].map((i) => ({
-    date: `2026-11-${16 + i}`, weekday: i, intervals: [], isToday: i === 0, isFuture: i > 0,
-  }));
-  const w = computeWeek(inputs, null, null, { '2026-11-20': { casual: { in: '16:00', out: '17:00' } } });
-  assert.deepEqual(w.days[4].casualErrors, []);
-  assert.equal(fmt(w.finishAt), '16:00');
 });
 
 // ---- no custom times or casual leave on a full day off
