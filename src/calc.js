@@ -388,6 +388,9 @@
       leaveAt: null,              // earliest finish for this day (open days only)
       leaveTarget: null,          // 'week' (reaches 40h) on the last open day, 'day' (reaches 8h) on the others
       draftEnd: null,             // your drafted check-out on this day, if any (leaveAt is the time that would reach the target)
+      startFrom: null,            // where a new time on this day begins (after casual leave or a morning off)
+      startReason: null,          // 'casual leave' or 'morning off' when startFrom is later than the usual 09:00
+      endBy: null,                // when a casual leave at the end of the day begins, so a new time ends there
     };
 
     // Day type and leave credit.
@@ -486,6 +489,12 @@
     const startLeave = casualRanges(day).find((x) => x.in <= R.defaultIn && x.out > R.defaultIn);
     const estEnd = endLeave ? endLeave.in : R.countUntil;
     const estStart = startLeave ? startLeave.out : R.defaultIn;
+    // Where a new time on this day should begin and end, so the planner can pre-fill it: after a casual leave or a
+    // morning off at the start of the day, and when a casual leave at the end of the day begins.
+    const leaveFrom = day.limits && day.limits.from != null ? day.limits.from : null;
+    day.startFrom = Math.max(estStart, leaveFrom == null ? 0 : leaveFrom);
+    day.startReason = day.startFrom === R.defaultIn ? null : (leaveFrom != null && leaveFrom >= estStart ? 'morning off' : 'casual leave');
+    day.endBy = endLeave ? endLeave.in : null;
 
     if (!raw.length) {
       if (weekend) { day.kind = 'off'; return finish(day, R); }

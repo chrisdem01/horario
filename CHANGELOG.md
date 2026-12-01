@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Changed
+- Planner: when you add a time on a day with casual leave at the start or the end of the day, the new time is pre-filled around it. After a casual leave at the start (for example 09:00–10:00) the new time starts at 10:00; with a casual leave at the end (for example 16:00–17:00) the new time ends at 16:00. This also applies to casual leave from Odoo, and after a morning off the new time starts at 14:15. The "Using a standard day" note says where the day starts and ends in these cases.
+
 ## [1.10.0] - 2026-11-30
 
 ### Added

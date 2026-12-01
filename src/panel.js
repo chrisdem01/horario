@@ -328,6 +328,13 @@
         ${tip('Leave the check-out empty and it is calculated to this time. It updates when you change other days.')}</div></div>`;
   }
 
+  // "Using a standard day" with its real start and end when casual leave or a morning off is at the edge of the day.
+  function standardDayText(d) {
+    const from = d.startReason ? ` from ${fmt(d.startFrom)} (after your ${d.startReason})` : '';
+    const until = d.endBy != null ? ` until ${fmt(d.endBy)} (when your casual leave starts)` : '';
+    return `Using a standard day${from}${until}.`;
+  }
+
   function editorHtml(d, input, R, week) {
     const ov = overrides[d.date] || {};
     const L = d.limits || {};
@@ -355,7 +362,7 @@
     return `<tr class="editor" data-date="${d.date}"><td colspan="4"><div class="ed">
       ${d.weekend ? '' : `<div class="row"><span class="lbl">Day type</span><div class="fields">${dayTypeField}</div></div>`}
       <div class="row"><span class="lbl">Times</span><div class="fields">
-        ${pairs || '<span class="hint">No times yet. ' + (!L.none && (d.isFuture || d.isToday) ? 'Using a standard day.' : '') + '</span>'}
+        ${pairs || '<span class="hint">No times yet. ' + (!L.none && (d.isFuture || d.isToday) ? standardDayText(d) : '') + '</span>'}
         ${L.none ? '' : '<button class="small" data-act="add">+ Add</button>'}
         ${timesHint}</div></div>
       ${finishRowHtml(d, R, week)}
@@ -829,8 +836,12 @@
       }
       const list = intervalsFromEditor(ins, outs);
       if (act === 'add') {
+        // Pre-fill around casual leave: start after one at the beginning of the day, end where one at the end begins.
         const last = list[list.length - 1];
-        list.push({ in: last && last.out != null ? Math.min(last.out + 60, 23 * 60) : toMin(DEFAULT_RULES.defaultIn), out: null });
+        const shown = lastWeek && lastWeek.days.find((x) => x.date === date);
+        const inAt = last && last.out != null ? Math.min(last.out + 60, 23 * 60) : (shown && shown.startFrom != null ? shown.startFrom : toMin(DEFAULT_RULES.defaultIn));
+        const outAt = shown && shown.endBy != null && shown.endBy > inAt ? shown.endBy : null;
+        list.push({ in: inAt, out: outAt });
       }
       if (act === 'del') {
         const i = Number(btn.dataset.i);
