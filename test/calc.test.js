@@ -1023,3 +1023,43 @@ test('half days still allow extra time, only a full day off does not', () => {
   assert.equal(half.limits, null);
   assert.equal(half.editIntervals.length, 1);
 });
+
+// ---- new times start and end around casual leave
+
+test('no casual leave: a new time starts at 09:00 and has no fixed end', () => {
+  const d = dayOv([], null, { isFuture: true });
+  assert.equal(fmt(d.startFrom), '09:00');
+  assert.equal(d.startReason, null);
+  assert.equal(d.endBy, null);
+});
+
+test('casual leave at the start of the day: a new time starts when it ends', () => {
+  const d = dayOv([], { casual: { in: '09:00', out: '10:00' } }, { isFuture: true });
+  assert.equal(fmt(d.startFrom), '10:00');
+  assert.equal(d.startReason, 'casual leave');
+  assert.equal(d.endBy, null);
+});
+
+test('casual leave at the end of the day: a new time ends when it begins', () => {
+  const d = dayOv([], { casual: { in: '16:00', out: '17:00' } }, { isFuture: true });
+  assert.equal(fmt(d.endBy), '16:00');
+  assert.equal(fmt(d.startFrom), '09:00');
+});
+
+test('casual leave from Odoo at the start of the day counts as well', () => {
+  const d = dayOv([], null, { isFuture: true, leaves: [L('09:00', '10:30', 'validate', 'Casual Leave')] });
+  assert.equal(fmt(d.startFrom), '10:30');
+  assert.equal(d.startReason, 'casual leave');
+});
+
+test('casual leave in the middle of the day changes nothing', () => {
+  const d = dayOv([], { casual: { in: '11:00', out: '12:00' } }, { isFuture: true });
+  assert.equal(fmt(d.startFrom), '09:00');
+  assert.equal(d.endBy, null);
+});
+
+test('a morning off from Odoo: a new time starts at 14:15', () => {
+  const d = dayOv([], null, { isFuture: true, leaves: ODOO_MORNING_OFF });
+  assert.equal(fmt(d.startFrom), '14:15');
+  assert.equal(d.startReason, 'morning off');
+});
