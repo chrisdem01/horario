@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-10
+
 ### Changed
 - Hours now count the exact seconds of your recorded check-ins and check-outs, like Odoo does, instead of cutting them to whole minutes first. For example 07:38:50–17:03:10 is 8h 24m in both (the plugin showed 8h 25m before). Times are still shown as whole minutes, cut off like a clock (07:38:50 shows as 07:38).
 
