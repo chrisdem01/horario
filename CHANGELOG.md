@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Fixed
+- A check-out you type for today is kept again. Since 1.12.0, recorded check-ins keep their seconds, so a time you typed (for example 17:35 after a check-in at 08:32:40) no longer matched the recorded check-in. The planner then removed it with "Your draft … was replaced by what Odoo recorded". Typed times now match the recorded check-in by minute, and the recorded time keeps its seconds.
+
 ## [1.12.0] - 2026-12-10
 
 ### Changed
