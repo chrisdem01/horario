@@ -55,10 +55,12 @@
     return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
   };
 
+  // Clock times keep seconds internally (recorded check-ins), but show whole minutes, cut off like a clock:
+  // 07:38:50 reads 07:38. The tiny epsilon stops 459.99999 (float error) from reading a minute early.
   const fmt = (min) => {
     if (min == null) return '';
     const sign = min < 0 ? '-' : '';
-    const a = Math.abs(Math.round(min));
+    const a = Math.floor(Math.abs(min) + 1e-6);
     return sign + String(Math.floor(a / 60)).padStart(2, '0') + ':' + String(a % 60).padStart(2, '0');
   };
 

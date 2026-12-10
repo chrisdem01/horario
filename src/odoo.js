@@ -55,10 +55,10 @@
     if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(s)) {
       const d = new Date(s.replace(' ', 'T').replace(/Z?$/, 'Z'));
       const parts = new Intl.DateTimeFormat('en-GB', {
-        timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+        timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
       }).formatToParts(d);
       const get = (t) => Number(parts.find((p) => p.type === t).value);
-      return get('hour') * 60 + get('minute'); // seconds dropped, as the old app did
+      return get('hour') * 60 + get('minute') + get('second') / 60; // exact seconds, like Odoo
     }
     if (/^\d{1,2}:\d{2}/.test(s)) {
       const [h, m] = s.split(':').map(Number);

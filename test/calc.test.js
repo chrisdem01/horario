@@ -1063,3 +1063,23 @@ test('a morning off from Odoo: a new time starts at 14:15', () => {
   assert.equal(fmt(d.startFrom), '14:15');
   assert.equal(d.startReason, 'morning off');
 });
+
+test('recorded check-in/out keep their seconds, like Odoo (Tue 07:38:50-17:03:10 is 8:24, not 8:25)', () => {
+  globalThis.location = { origin: '' };
+  require('../src/odoo.js');
+  const O = globalThis.HorarioOdoo;
+  // Europe/Nicosia is UTC+2 in winter: 05:38:50Z = 07:38:50 local, 15:03:10Z = 17:03:10 local
+  const rows = [{ date: '2026-12-08', check_in: '2026-12-08 05:38:50', check_out: '2026-12-08 15:03:10' }];
+  const inputs = O.toWeekInputs(rows, '2026-12-07', 'Europe/Nicosia', []).map((d, i) => ({ ...d, isToday: false, isFuture: i > 1 }));
+  const tue = cw(inputs).days[1];
+  assert.equal(fmtDur(tue.hours), '8h 24m');
+  // clock times are cut off, not rounded up
+  assert.equal(fmt(inputs[1].intervals[0].in), '07:38');
+  assert.equal(fmt(inputs[1].intervals[0].out), '17:03');
+});
+
+test('fmt cuts seconds off instead of rounding, and ignores float error', () => {
+  assert.equal(fmt(7 * 60 + 38 + 50 / 60), '07:38');
+  assert.equal(fmt(459.9999999), '07:40');
+  assert.equal(fmt(0), '00:00');
+});
