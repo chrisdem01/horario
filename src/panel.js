@@ -519,7 +519,7 @@
         if (day.isToday && ov && Array.isArray(ov.intervals) && day.editNotes.length) {
           // If nothing of the draft is left, only what Odoo recorded, don't keep an empty draft (it would mark the day as a draft).
           const recorded = (inputs.find((i) => i.date === day.date) || {}).intervals || [];
-          const onlyRecorded = day.editIntervals.every((iv) => iv.inFixed && recorded.some((r) => r && r.in === iv.in && (r.out == null ? null : r.out) === (iv.out == null ? null : iv.out)));
+          const onlyRecorded = day.editIntervals.every((iv) => iv.inFixed && recorded.some((r) => r && Math.floor(r.in + 1e-6) === Math.floor(iv.in + 1e-6) && (r.out == null ? null : r.out) === (iv.out == null ? null : iv.out)));
           if (onlyRecorded) {
             delete ov.intervals;
             if (!Object.keys(ov).length) delete overrides[day.date];
@@ -647,7 +647,8 @@
     else if (pc && !nc) parts.push('casual leave removed');
     else if (pc && nc && (pc.in !== nc.in || pc.out !== nc.out)) parts.push(`casual leave changed to ${nc.in}–${nc.out}`);
     if (Array.isArray(next.intervals)) {
-      const key = (iv) => `${iv.in}-${iv.out == null ? '' : iv.out}`;
+      const minute = (x) => (x == null ? '' : Math.floor(x + 1e-6)); // times with seconds read as whole minutes
+      const key = (iv) => `${minute(iv.in)}-${minute(iv.out)}`;
       const text = (iv) => (iv.out == null ? `${fmt(iv.in)}–…` : range(iv.in, iv.out));
       const before = (prevIntervals || []).map(key);
       const after = next.intervals.map(key);
@@ -656,8 +657,8 @@
       if (added.length === 1 && removed.length === 1) {
         const x = added[0];
         const y = removed[0];
-        if (x.in === y.in) parts.push(x.out == null ? 'check-out cleared' : `check-out set to ${fmt(x.out)}`);
-        else if (x.out === y.out) parts.push(`check-in set to ${fmt(x.in)}`);
+        if (minute(x.in) === minute(y.in)) parts.push(x.out == null ? 'check-out cleared' : `check-out set to ${fmt(x.out)}`);
+        else if (minute(x.out) === minute(y.out)) parts.push(`check-in set to ${fmt(x.in)}`);
         else parts.push(`time changed to ${text(x)}`);
       } else {
         for (const iv of added) parts.push(`time ${text(iv)} added`);

@@ -1083,3 +1083,32 @@ test('fmt cuts seconds off instead of rounding, and ignores float error', () => 
   assert.equal(fmt(459.9999999), '07:40');
   assert.equal(fmt(0), '00:00');
 });
+
+// ---- recorded times keep seconds: a time you type still matches the recorded check-in
+
+const withSeconds = (hhmm, sec) => toMin(hhmm) + sec / 60;
+
+test('typing a check-out on a check-in that has seconds keeps it (08:32:40, typed 17:35)', () => {
+  const input = { date: '2026-12-10', weekday: 3, intervals: [{ in: withSeconds('08:32', 40), out: null }], isToday: true, isFuture: false };
+  const d = buildDay(input, R, { intervals: [c('08:32', '17:35')] }, toMin('17:29'));
+  assert.equal(d.editIntervals.length, 1);
+  assert.equal(d.editIntervals[0].inFixed, true);
+  assert.equal(fmt(d.editIntervals[0].out), '17:35');
+  assert.deepEqual(d.editNotes, []);
+  assert.equal(d.editIntervals[0].in, withSeconds('08:32', 40)); // the exact recorded time is kept
+});
+
+test('a check-in with seconds is not turned into two rows when you edit another field', () => {
+  const input = { date: '2026-12-10', weekday: 3, intervals: [{ in: withSeconds('08:32', 40), out: withSeconds('12:00', 15) }], isToday: false, isFuture: false };
+  const d = buildDay(input, R, { intervals: [c('08:32', '12:00'), c('13:00', '17:00')] });
+  assert.equal(d.editIntervals.length, 2);
+  assert.equal(d.editIntervals[0].fixed, true);
+  assert.equal(d.editIntervals[0].out, withSeconds('12:00', 15)); // the recorded check-out keeps its seconds
+});
+
+test('a drafted time before your check-in is still removed when it does not match any recorded time', () => {
+  const input = { date: '2026-12-10', weekday: 3, intervals: [{ in: withSeconds('08:32', 40), out: null }], isToday: true, isFuture: false };
+  const d = buildDay(input, R, { intervals: [c('08:00', '12:00')] }, toMin('17:29'));
+  assert.equal(d.editIntervals.length, 1);
+  assert.match(d.editNotes[0], /08:00–12:00 was removed/);
+});

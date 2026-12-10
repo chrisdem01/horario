@@ -56,11 +56,11 @@
     const reply = (result) => new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result }), { headers: { 'Content-Type': 'application/json' } });
 
     // Local clock time in Nicosia -> the UTC "YYYY-MM-DD HH:MM:SS" string Odoo would send.
-    function toUTC(date, hhmm) {
+    function toUTC(date, hhmm, sec = 0) {
       const O = globalThis.HorarioOdoo;
       const [h, m] = hhmm.split(':').map(Number);
       for (const offset of [2, 3]) {
-        const ms = Date.parse(`${date}T00:00:00Z`) + ((h - offset) * 60 + m) * 60000;
+        const ms = Date.parse(`${date}T00:00:00Z`) + ((h - offset) * 60 + m) * 60000 + sec * 1000;
         const s = new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
         const back = O.toLocalDateTime(s, TZ);
         if (back.date === date && back.min === h * 60 + m) return s;
@@ -89,7 +89,7 @@
           if (date === today && k > 0) return; // today: one morning block, still checked in
           rows.push({
             id: rows.length + 1, date, day: date,
-            check_in: toUTC(date, a),
+            check_in: toUTC(date, a, 40), // check-ins carry seconds, like Odoo
             check_out: date === today ? false : toUTC(date, b),
             in_work_hours: 0, time_off_hours: 0, is_absent: false,
           });

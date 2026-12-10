@@ -90,6 +90,10 @@
 
   const overlap = (a, b, c, d) => Math.max(0, Math.min(b, d) - Math.max(a, c));
 
+  // Recorded check-ins keep their seconds, but the planner shows and reads whole minutes (07:38:50 reads 07:38).
+  // Two times are "the same" when they read the same minute, so a time you typed still matches the recorded one.
+  const sameMinute = (a, b) => Math.floor(a + 1e-6) === Math.floor(b + 1e-6);
+
   function union(blocks) {
     const sorted = blocks.filter((b) => b && b.in != null && b.out != null && b.out >= b.in)
       .map((b) => [b.in, b.out]).sort((x, y) => x[0] - y[0]);
@@ -138,8 +142,9 @@
     let out = (list || []).filter((iv) => iv && iv.in != null).map((iv) => ({ in: iv.in, out: iv.out == null ? null : iv.out }));
     for (const r of recorded || []) {
       if (!r || r.in == null) continue;
-      let t = out.find((iv) => iv.in === r.in && !iv.inFixed);
+      let t = out.find((iv) => sameMinute(iv.in, r.in) && !iv.inFixed);
       if (!t) { t = { in: r.in, out: r.out == null ? null : r.out }; out.push(t); }
+      t.in = r.in; // keep the exact recorded time (with its seconds), not the whole minute you see
       t.inFixed = true;
       if (r.out != null) { t.out = r.out; t.fixed = true; }
     }
