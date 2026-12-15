@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Changed
+- The week total is now the real sum of your plan. Before, the last open day was cut at the earliest finish, so a plan a little over 40h (up to 2h 30m over) was shown as exactly 40h. Now the last day keeps its normal end in the total, for example 42h 30m for a plain week or 44h with a 10h Monday. The earliest finish is still suggested: on the last open day's row ("earliest finish 16:00"), on the finish card, in the day's editor and on the corner button. The shortfall warnings work as before, and are based on leaving as late as possible.
+
 ## [1.12.1] - 2026-12-10
 
 ### Fixed

@@ -163,6 +163,7 @@
       .toast .small { background: transparent; color: inherit; border-color: currentColor; }
       .toast .x { border-color: transparent; padding: 0 6px; }
       .toasts-clear { align-self: flex-end; background: var(--bg); border-radius: 6px; padding: 1px 6px; }
+      .tag.finishchip { color: var(--accent); font-weight: 600; }
       .toolbar { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: flex-end; margin: -4px 0 6px; }
       /* Explanations float over the content instead of pushing it down. */
       .tip { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
@@ -257,6 +258,13 @@
     for (const l of d.pendingLeaves) out.push(`<span class="chip pend" title="Requested in Odoo; not counted (turn on 'Count pending requests')">Not counted: ${esc(l.name)} ${l.out - l.in >= 1440 ? '' : range(l.in, Math.min(l.out, 1439))}</span>`);
     if (d.odooCasual) out.push(`<span class="chip cas" title="Approved time off in Odoo. Already included in the check-in/check-out times, so not added again.">Approved leave ${fmt(d.odooCasual)} · in Odoo</span>`);
     return out.join('');
+  }
+
+  // The last open day keeps its normal end in the week total (the total is the real sum of your plan). This chip
+  // on its row says when you could leave and still reach the target.
+  function finishChipHtml(d, week) {
+    if (!week.finishDay || week.finishDay.date !== d.date || week.finishAt == null || !week.finishReaches || week.finishFixed) return '';
+    return ` <span class="tag finishchip" title="You can leave at ${fmt(week.finishAt)} and still reach ${dur(week.rules.weeklyTarget)}. The week total counts the full day.">earliest finish ${fmt(week.finishAt)}</span>`;
   }
 
   // On the finish day (the last open day): the week is short of 40h. If every remaining day is fixed or the
@@ -406,7 +414,7 @@
         ? '<span class="tag">No check-ins</span>'
         : d.blocks.map(blockHtml).join('') + creditHtml(d);
       const row = `<tr class="${cls}" data-date="${d.date}" ${noPlan ? ` data-noplan="1" title="${finished ? 'This day is finished. What Odoo recorded can\'t be changed here.' : 'Approved in Odoo. Nothing left to plan.'}"` : ' title="Click to plan this day"'}><td>${label}</td>
-        <td class="times">${times}${warningsHtml(d)}${finishWarningHtml(d, week)}</td>
+        <td class="times">${times}${finishChipHtml(d, week)}${warningsHtml(d)}${finishWarningHtml(d, week)}</td>
         <td>${dur(d.hours)}</td><td>${d.excess ? dur(d.excess) : ''}</td></tr>`;
       return row + (openDate === d.date ? editorHtml(d, inputs[i], R, week) : '');
     }).join('');
@@ -462,7 +470,7 @@
         <caption class="sr-only">Hours for each day of the week. Select a day to plan it.</caption>
         <thead><tr><th scope="col">Day</th><th scope="col" class="times">Times${plannable ? ' <span class="tag">(click a day to plan it)</span>' : ''}</th><th scope="col">Hours</th><th scope="col" title="Time in the office outside the counted windows">Excess</th></tr></thead>
         <tbody>${rows}</tbody>
-        <tfoot><tr><td>Week</td><td class="tag">projected, incl. estimates and drafts</td><td class="${projectedCls}">${dur(week.projected)}</td><td>${dur(week.days.reduce((a, d) => a + d.excess, 0))}</td></tr></tfoot>
+        <tfoot><tr><td>Week</td><td class="tag">total, incl. estimates and drafts</td><td class="${projectedCls}">${dur(week.projected)}</td><td>${dur(week.days.reduce((a, d) => a + d.excess, 0))}</td></tr></tfoot>
       </table>
       ${leavesError ? `<div class="legend warn">${esc(leavesError)}</div>` : ''}
       <div class="legend"><span class="est">09:00</span> estimated &nbsp; <span class="chip lv">leave / WFH</span> <span class="chip cas">casual leave</span> <span class="chip lv pendc">requested, not approved</span> <span class="chip lv">${LOCK}approved in Odoo · final</span></div>

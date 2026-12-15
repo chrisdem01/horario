@@ -95,7 +95,7 @@ const empty = () => [[], [], [], [], [], [], []];
 test('standard week: Friday leave falls at 16:00', () => {
   const w = week(empty(), 0);
   assert.equal(fmt(w.finishAt), '16:00');
-  assert.equal(fmt(w.projected), '40:00');
+  assert.equal(fmt(w.projected), '42:30'); // the real sum: five estimated days of 8:30
 });
 
 test('extra hours earlier in the week: Friday never before 16:00', () => {
@@ -303,7 +303,7 @@ test('pending 2-day WFH request (sample from Odoo) counts Thu and Fri as full da
   // Mon-Wed estimated 8:30 each + 2 x 8:00 = 41:30, so Wednesday (the last open day) can finish earlier
   assert.equal(w.finishDay.weekday, 2);
   assert.equal(fmt(w.finishAt), '17:00');
-  assert.equal(fmt(w.projected), '40:00');
+  assert.equal(fmt(w.projected), '41:30'); // the real sum: Wednesday keeps its normal end in the total
 });
 
 test('Odoo full-day and half-day leaves become day types', () => {
@@ -634,7 +634,7 @@ test('Thursday and Friday off (planned): the last open day is Wednesday', () => 
   assert.equal(w.finishDay.weekday, 2);
   // Mon + Tue 16h, Thu + Fri leave 16h: Wednesday needs 8h = 09:00-13:15 and 14:15-18:00
   assert.equal(fmt(w.finishAt), '18:00');
-  assert.equal(fmt(w.projected), '40:00');
+  assert.equal(fmt(w.projected), '40:30'); // Wednesday keeps its normal end (8:30) in the total
   assert.equal(fmt(w.shortfall), '00:00');
 });
 
@@ -701,7 +701,7 @@ test('a day you planned with fixed times is skipped: the day before gets the lea
   const w = weekFrom([eight, eight, eight, [], [], [], []], 3, { '2026-11-20': { intervals: [c('08:00', '17:00')] } });
   assert.equal(w.finishDay.weekday, 3);
   assert.equal(fmt(w.finishAt), '18:00');
-  assert.equal(fmt(w.projected), '40:00');
+  assert.equal(fmt(w.projected), '40:30'); // Thursday keeps its normal end in the total
 });
 
 test('weekends are never the last open day', () => {
@@ -1111,4 +1111,53 @@ test('a drafted time before your check-in is still removed when it does not matc
   const d = buildDay(input, R, { intervals: [c('08:00', '12:00')] }, toMin('17:29'));
   assert.equal(d.editIntervals.length, 1);
   assert.match(d.editNotes[0], /08:00–12:00 was removed/);
+});
+
+// ---- the week total is the real sum of the plan: the last open day is never cut
+
+const sumOfDays = (w) => w.days.reduce((a, d) => a + d.hours, 0);
+
+test('planning over 40h shows the real sum, not 40h', () => {
+  // Mon-Thu drafted 10h each (40h) and Friday estimated: the total is 40h + a full Friday, not 40h
+  const long = { intervals: [c('07:30', '18:30')] }; // 10h
+  const w = weekFrom(empty(), 0, { '2026-11-16': long, '2026-11-17': long, '2026-11-18': long, '2026-11-19': long }, {});
+  assert.equal(fmt(w.projected), '48:30'); // 4 x 10h + Friday 8:30
+  assert.equal(fmt(w.days[4].hours), '08:30'); // Friday keeps its normal end
+  assert.equal(w.shortfall, 0);
+});
+
+test('a little over 40h is shown as it is', () => {
+  // Mon-Thu 8:30 each (34h) + Friday 8:30 = 42:30, and one more hour planned on Monday
+  const w = weekFrom(empty(), 0, { '2026-11-16': { intervals: [c('07:30', '18:30')] } }, {});
+  assert.equal(fmt(w.projected), '44:00'); // 10h + 3 x 8:30 + 8:30
+});
+
+test('the total is the sum of the day rows', () => {
+  const w = weekFrom([eight, eight, [], [], [], [], []], 2, null);
+  assert.equal(w.projected, sumOfDays(w));
+});
+
+test('the earliest finish is still suggested, without cutting the day', () => {
+  const w = weekFrom(empty(), 0, null);
+  assert.equal(fmt(w.finishAt), '16:00');
+  assert.equal(fmt(w.days[4].hours), '08:30');
+  assert.equal(fmt(w.days[4].leaveAt), '16:00');
+  assert.equal(fmt(w.projected), '42:30');
+});
+
+test('a short week still reports how short it is, even leaving as late as possible', () => {
+  const short = [['09:00', '13:00']]; // 4h
+  const w = weekFrom([short, short, short, [], [], [], []], 3, null);
+  // 12h + Thursday est 8:30 + Friday est 8:30 = 29h, leaving as late as possible (18:30) on Friday
+  assert.ok(w.shortfall > 0);
+  assert.equal(w.finishReaches, false);
+  assert.equal(fmt(w.projected), '29:00');
+  assert.equal(fmt(w.shortfall), '11:00');
+});
+
+test('a plan under 40h by only the last day: the shortfall is based on leaving as late as possible', () => {
+  // Mon-Thu 8:00 each = 32h, Friday could add up to 8:30: reachable, so no shortfall even though the sum on paper is lower
+  const w = weekFrom([eight, eight, eight, eight, [], [], []], 4, null);
+  assert.equal(w.shortfall, 0);
+  assert.equal(w.finishReaches, true);
 });
