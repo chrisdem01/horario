@@ -16,6 +16,7 @@ It uses the same rules as the old MRL FRS timesheet app:
 | Counted time | 07:30–13:15 and 14:15–18:30. 13:15–14:15 never counts. Time outside these windows is *Excess*. |
 | Core hours | 09:00–12:45 and 15:00–17:00 (Friday 15:00–16:00). Any time not covered is flagged. |
 | Earliest finish today | when you reach 8h, but not before core hours end |
+| Week total | The real sum of your plan: estimated days count their normal end, so a plain week shows 42h 30m. The last open day is never cut to reach 40h. |
 | Last open day | Friday, or the last earlier weekday that isn't a full day off. The earliest time that brings the week to 40h, not before core hours end (16:00 on Friday) |
 | Half day leave / WFH | 4h (09:00–13:00 or 14:30–18:30), merged with check-in times so it never counts twice |
 | Full day leave / WFH | 8h |

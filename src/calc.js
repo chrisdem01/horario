@@ -592,6 +592,7 @@
     let finishAt = null;
     let finishReaches = false; // leaving at finishAt (or later) reaches the weekly target
     let finishDraft = null;    // the drafted check-out, when the finish day has one
+    let reachTotal = null;     // the week total if you leave as early as the target allows (or as late as possible)
     if (finishDay) {
       const block = finishFixed ? draftEnd(finishDay) : movableEnd(finishDay);
       const original = block.out;
@@ -599,10 +600,23 @@
       const t = earliestEnd(finishDay, block, departureFloor(finishDay, R), latestOf(finishDay), (d) => others + d.hours >= R.weeklyTarget, R);
       finishReaches = t != null;
       finishAt = t != null ? t : Math.max(latestOf(finishDay), block.in);
-      if (finishFixed) { finishDraft = original; block.out = original; } else { block.out = finishAt; }
-      finish(finishDay, R);
+      if (finishFixed) {
+        finishDraft = original;
+        block.out = original;
+        finish(finishDay, R);
+        reachTotal = sum(); // your draft as drafted
+      } else {
+        block.out = finishAt;
+        finish(finishDay, R);
+        reachTotal = others + finishDay.hours;
+        // The day keeps its normal end in the plan, so the week total is the real sum of what you planned.
+        // The earliest finish is only a suggestion: it never cuts the day in the totals.
+        block.out = original;
+        finish(finishDay, R);
+      }
     }
     const projected = sum();
+    const shortfall = Math.max(0, R.weeklyTarget - (reachTotal == null ? projected : reachTotal));
 
     // Every open day gets its own earliest finish: the last open day reaches the weekly target,
     // the others reach the daily 8h. An empty check-out in the planner is calculated to this time.
@@ -646,7 +660,7 @@
       inProgress,
       remaining: R.weeklyTarget - worked,
       projected,
-      shortfall: Math.max(0, R.weeklyTarget - projected),
+      shortfall,
       finishDay,
       finishAt,
       finishReaches,
