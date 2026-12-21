@@ -3,9 +3,19 @@
   "name": "Horario: Odoo hours",
   "version": "1.13.0",
   "description": "Shows hours worked, time left this week and your Friday leaving time on Odoo, using the FRS timesheet rules.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "action": {
     "default_title": "Horario: this week's hours",
-    "default_popup": "popup/popup.html"
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
   },
   "permissions": [
     "storage"
