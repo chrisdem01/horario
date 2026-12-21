@@ -1,0 +1,3 @@
+#!/bin/sh
+# After git pull / git merge.
+sh "$(git rev-parse --show-toplevel)/.githooks/rebuild.sh"

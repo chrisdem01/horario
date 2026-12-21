@@ -1,0 +1,4 @@
+#!/bin/sh
+# After git pull --rebase / git rebase ($1 is "amend" for a commit --amend, which changes no code).
+[ "$1" = "rebase" ] && sh "$(git rev-parse --show-toplevel)/.githooks/rebuild.sh"
+exit 0
