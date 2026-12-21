@@ -2,7 +2,8 @@ name: Auto release
 
 # On every push to main (e.g. a merged pull request): if CHANGELOG.md has entries under
 # "## [Unreleased]", pick the next version, update manifest.json and CHANGELOG.md, commit,
-# tag and publish a GitHub release with both zips. See RELEASING.md and scripts/release.js.
+# tag and publish a GitHub release with both zips, then sign the Firefox add-on and publish
+# updates.json so installed copies update. See RELEASING.md, scripts/release.js and scripts/sign-firefox.sh.
 on:
   push:
     branches: [main]
@@ -59,3 +60,12 @@ jobs:
             "dist/horario-firefox-$VERSION.zip" \
             --title "Horario $VERSION" \
             --notes-file notes.md
+
+      - name: Sign the Firefox add-on and publish updates.json
+        if: steps.prep.outputs.version != ''
+        env:
+          VERSION: ${{ steps.prep.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: sh scripts/sign-firefox.sh "$VERSION"

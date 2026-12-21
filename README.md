@@ -57,7 +57,8 @@ Download the zips for the version you want from the repository's **Releases** pa
 
 **Firefox**
 - To try it: open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and pick `dist/firefox/manifest.json`. It is removed when Firefox restarts.
-- To install it permanently: release Firefox only installs signed add-ons. Upload `horario-firefox-*.zip` to addons.mozilla.org as an **unlisted** add-on. It's free and private, and you get back a signed `.xpi` that anyone can install.
+- To install it permanently: download `horario-firefox-<version>.xpi` from the latest release on the **Releases** page and open it in Firefox (or drag it onto a Firefox window), then confirm. It is signed by addons.mozilla.org as an unlisted add-on.
+- Updates are automatic: Firefox checks for new versions about once a day and installs them. To check now, open `about:addons`, click the gear icon and choose **Check for Updates**. Versions 1.13.0 and earlier can't update themselves: install the `.xpi` once by hand to switch to automatic updates.
 
 ## Development
 

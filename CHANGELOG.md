@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 ### Added
 
 - The extension has its own icon (a clock with an hours arc) in the toolbar and on the extensions page.
+- Firefox: the add-on now updates itself. Install the signed `.xpi` from the release page once; after that Firefox installs new versions automatically.
 
 ## [1.13.0] - 2026-12-15
 
