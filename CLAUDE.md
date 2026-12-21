@@ -34,6 +34,7 @@ Browser extension (Manifest V3, Chromium + Firefox) that adds an hours panel to 
 
 ## Working on it
 
+- `.githooks/` rebuilds `dist/` after pull, rebase and branch switch (enabled per clone with `npm run hooks`). Hooks must never fail the git command.
 - Run `npm test` after any change to rules; add a test for every rule or Odoo data case.
 - Typing in the shadow DOM must not leak to Odoo: key events are stopped at the shadow root.
 - Every user-visible change gets a line under `## [Unreleased]` in CHANGELOG.md, under the heading that matches it (`Breaking` = major, `Added`/`Changed`/`Removed` = minor, anything else = patch). The heading decides the next version, so choose it carefully.

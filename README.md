@@ -64,7 +64,10 @@ Download the zips for the version you want from the repository's **Releases** pa
 ```sh
 npm test       # rule tests (Node 18+)
 ./build.sh     # package for both browsers into dist/
+npm run hooks  # once per clone: rebuild dist/ after every pull, rebase or branch switch
 ```
+
+Your browser runs the copy in `dist/`, not the source, so after pulling you must rebuild it. `npm run hooks` points git at `.githooks/`, which runs `./build.sh` after `git pull`, `git rebase` and branch switches. Then reload the extension in the browser and refresh the Odoo tab.
 
 To see the panel without an Odoo account, open `preview/index.html` in a browser. It runs the real code against sample data for the current week.
 

@@ -4,6 +4,7 @@
   "type": "commonjs",
   "scripts": {
     "test": "node --test test/calc.test.js",
-    "build": "sh build.sh"
+    "build": "sh build.sh",
+    "hooks": "git config core.hooksPath .githooks"
   }
 }
