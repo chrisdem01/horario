@@ -27,6 +27,7 @@ Pull requests with no user-visible change (tests, docs, refactoring) don't add c
 2. It picks the next version from the headings (table above), sets it in `manifest.json`, and renames the Unreleased entries to `## [X.Y.Z] - date` (leaving a new empty `## [Unreleased]`).
 3. The tests run and both zips are built. If the tests fail, nothing is published.
 4. It commits "Release vX.Y.Z" to `main`, tags `vX.Y.Z`, and publishes a GitHub release with `horario-chromium-X.Y.Z.zip`, `horario-firefox-X.Y.Z.zip` and that version's changelog as the notes.
+5. `scripts/sign-firefox.sh` uploads the Firefox build to addons.mozilla.org as an **unlisted** version, waits for the signed `.xpi`, and adds `horario-firefox-X.Y.Z.xpi` and `updates.json` to the release. Installed Firefox copies read `updates.json` from the latest release (the `update_url` in `manifest.json`) and update themselves.
 
 After merging, run `git pull`: `main` now has the release commit.
 
@@ -46,14 +47,24 @@ If the automatic release ever can't be used, `.github/workflows/release.yml` sti
 
 It checks that the tag matches `manifest.json` and that the changelog has notes for that version.
 
-## Rules
+## Firefox signing
+
+Signing needs an addons.mozilla.org API key, stored as two repository secrets:
+
+1. Sign in at https://addons.mozilla.org/developers/addon/api/key/ with the account that owns the Horario add-on and generate credentials.
+2. In the GitHub repository, open **Settings → Secrets and variables → Actions** and add `AMO_JWT_ISSUER` (the JWT issuer) and `AMO_JWT_SECRET` (the JWT secret).
+
+Without them the release is still published, with a warning, but Firefox doesn't get the new version. To sign a release afterwards (missing secrets, or signing failed), run the **Sign Firefox add-on** workflow from the Actions tab with its version. If addons.mozilla.org already has that version, download the signed file from the Developer Hub instead and upload it and a matching `updates.json` to the release by hand.
+
+`update_url` points at `releases/latest/download/updates.json`, so Firefox can only fetch it while the repository is public.
+
 
 - Don't edit `"version"` in `manifest.json` in pull requests; the release workflow sets it.
 - Never reuse or move a version tag once its release is published. Make a new version instead.
 - Never edit an old changelog section to describe new changes.
 - Do not commit `dist/`; release zips are built by GitHub Actions.
 - If `main` is ever protected with required reviews, the workflow can't push its release commit; allow GitHub Actions to bypass the rule or switch to the manual release.
-- Firefox needs a signed add-on for permanent installs: upload the Firefox zip to addons.mozilla.org as **unlisted** after each release (see README).
+- Don't upload Firefox versions to addons.mozilla.org by hand: the release workflow does it, and a version number can only be uploaded once.
 
 ## Downloading an older version
 

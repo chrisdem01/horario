@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- Firefox: the add-on now updates itself. Install the signed `.xpi` from the release page once; after that Firefox installs new versions automatically.
+
 ## [1.13.0] - 2026-12-15
 
 ### Changed

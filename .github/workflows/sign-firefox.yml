@@ -1,0 +1,31 @@
+name: Sign Firefox add-on
+
+# Retry for a release whose Firefox signing step failed or was skipped (e.g. before the AMO secrets
+# were added): signs that version and adds the .xpi and updates.json to its release.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to sign, e.g. 1.14.0 (its release must exist)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v${{ inputs.version }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sh build.sh
+      - name: Sign and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: sh scripts/sign-firefox.sh "${{ inputs.version }}"
