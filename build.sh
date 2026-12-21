@@ -11,7 +11,7 @@ mkdir -p dist/chromium dist/firefox
 rm -f dist/*.zip
 for target in chromium firefox; do
   find dist/$target -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-  cp -R src popup dist/$target/
+  cp -R src popup icons dist/$target/
 done
 cp manifest.json dist/firefox/manifest.json
 # Chromium warns about the Firefox-only key, so drop it there.

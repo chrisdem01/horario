@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- The extension has its own icon (a clock with an hours arc) in the toolbar and on the extensions page.
+
 ## [1.13.0] - 2026-12-15
 
 ### Changed
