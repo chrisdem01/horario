@@ -1,0 +1,33 @@
+name: Publish to Chrome Web Store
+
+# Retry for a release whose Chrome Web Store upload failed or was skipped (e.g. before the CWS
+# secrets were added): uploads that version's Chrome build and submits it for review.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to upload, e.g. 1.14.0 (higher than the one in the store)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v${{ inputs.version }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sh build.sh
+      - name: Upload and submit for review
+        env:
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+        run: sh scripts/publish-chrome.sh "${{ inputs.version }}"

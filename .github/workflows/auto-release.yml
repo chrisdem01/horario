@@ -3,7 +3,8 @@ name: Auto release
 # On every push to main (e.g. a merged pull request): if CHANGELOG.md has entries under
 # "## [Unreleased]", pick the next version, update manifest.json and CHANGELOG.md, commit,
 # tag and publish a GitHub release with both zips, then sign the Firefox add-on and publish
-# updates.json so installed copies update. See RELEASING.md, scripts/release.js and scripts/sign-firefox.sh.
+# updates.json so installed copies update, and upload the Chrome zip to the Chrome Web Store.
+# See RELEASING.md, scripts/release.js, scripts/sign-firefox.sh and scripts/publish-chrome.sh.
 on:
   push:
     branches: [main]
@@ -69,3 +70,14 @@ jobs:
           AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
           AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
         run: sh scripts/sign-firefox.sh "$VERSION"
+
+      - name: Upload to the Chrome Web Store
+        if: steps.prep.outputs.version != ''
+        env:
+          VERSION: ${{ steps.prep.outputs.version }}
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+        run: sh scripts/publish-chrome.sh "$VERSION"

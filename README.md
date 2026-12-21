@@ -51,9 +51,8 @@ The extension runs only on `odoo.marlow-navigation.com` and `marlow-navigation.o
 Download the zips for the version you want from the repository's **Releases** page. Each release lists what changed in that version. To build them yourself, run `./build.sh`, which creates `dist/horario-chromium-<version>.zip` and `dist/horario-firefox-<version>.zip`.
 
 **Chrome / Edge / Brave**
-1. Unzip `horario-chromium-*.zip` into a folder you'll keep.
-2. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
-3. Click **Load unpacked** and pick that folder.
+- Install it from the Chrome Web Store (it is unlisted: ask for the link). Chrome then updates it by itself. Edge and Brave can install Chrome Web Store extensions too.
+- Or load it unpacked, for development: unzip `horario-chromium-*.zip` (or use `dist/chromium`), open `chrome://extensions` (or `edge://extensions`), turn on **Developer mode**, click **Load unpacked** and pick that folder.
 
 **Firefox**
 - To try it: open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and pick `dist/firefox/manifest.json`. It is removed when Firefox restarts.
@@ -73,4 +72,5 @@ Your browser runs the copy in `dist/`, not the source, so after pulling you must
 To see the panel without an Odoo account, open `preview/index.html` in a browser. It runs the real code against sample data for the current week.
 
 - What changed in each version: [CHANGELOG.md](CHANGELOG.md)
+- What data it reads (it stays in your browser): [PRIVACY.md](PRIVACY.md)
 - How to publish a new version: [RELEASING.md](RELEASING.md)

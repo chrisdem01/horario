@@ -28,6 +28,7 @@ Pull requests with no user-visible change (tests, docs, refactoring) don't add c
 3. The tests run and both zips are built. If the tests fail, nothing is published.
 4. It commits "Release vX.Y.Z" to `main`, tags `vX.Y.Z`, and publishes a GitHub release with `horario-chromium-X.Y.Z.zip`, `horario-firefox-X.Y.Z.zip` and that version's changelog as the notes.
 5. `scripts/sign-firefox.sh` uploads the Firefox build to addons.mozilla.org as an **unlisted** version, waits for the signed `.xpi`, and adds `horario-firefox-X.Y.Z.xpi` and `updates.json` to the release. Installed Firefox copies read `updates.json` from the latest release (the `update_url` in `manifest.json`) and update themselves.
+6. `scripts/publish-chrome.sh` uploads `horario-chromium-X.Y.Z.zip` to the Chrome Web Store and submits it for review. When Google approves it (usually within a few days), Chrome updates installed copies.
 
 After merging, run `git pull`: `main` now has the release commit.
 
@@ -58,6 +59,27 @@ Without them the release is still published, with a warning, but Firefox doesn't
 
 `update_url` points at `releases/latest/download/updates.json`, so Firefox can only fetch it while the repository is public.
 
+## Chrome Web Store
+
+The extension is in the Chrome Web Store as **unlisted**: only people with the link can find it. The first version was submitted by hand in the Developer Dashboard. After that, the release workflow uploads each version. It needs five repository secrets:
+
+| Secret | Where it comes from |
+|---|---|
+| `CWS_EXTENSION_ID` | The item's ID in the Developer Dashboard (also the end of its store URL) |
+| `CWS_PUBLISHER_ID` | Developer Dashboard, Account page: the publisher ID |
+| `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET` | A Google Cloud OAuth client (see below) |
+| `CWS_REFRESH_TOKEN` | Made once with that client (see below) |
+
+To make the OAuth client and refresh token:
+
+1. In https://console.cloud.google.com create a project (or pick one) and enable the **Chrome Web Store API**.
+2. Under **Google Auth Platform**, set up the consent screen as **External** and add your Google account as a test user. Then, under **Audience**, click **Publish app**: while the app is in "Testing", refresh tokens expire after 7 days.
+3. Under **Clients**, create an OAuth client of type **Web application** with the authorized redirect URI `https://developers.google.com/oauthplayground`. Its client ID and secret are `CWS_CLIENT_ID` and `CWS_CLIENT_SECRET`.
+4. Open https://developers.google.com/oauthplayground, click the gear icon, tick **Use your own OAuth credentials** and enter the client ID and secret. In step 1, enter the scope `https://www.googleapis.com/auth/chromewebstore`, click **Authorize APIs** and sign in with the account that owns the store item. In step 2, click **Exchange authorization code for tokens**. The refresh token is `CWS_REFRESH_TOKEN`.
+
+Without the secrets the release is still published, with a warning. To upload a release afterwards, run the **Publish to Chrome Web Store** workflow from the Actions tab with its version. The store only takes a version higher than the one it has, and can refuse a new upload while the previous one is still in review: run the workflow again once that review is done.
+
+## Rules
 
 - Don't edit `"version"` in `manifest.json` in pull requests; the release workflow sets it.
 - Never reuse or move a version tag once its release is published. Make a new version instead.
@@ -65,6 +87,7 @@ Without them the release is still published, with a warning, but Firefox doesn't
 - Do not commit `dist/`; release zips are built by GitHub Actions.
 - If `main` is ever protected with required reviews, the workflow can't push its release commit; allow GitHub Actions to bypass the rule or switch to the manual release.
 - Don't upload Firefox versions to addons.mozilla.org by hand: the release workflow does it, and a version number can only be uploaded once.
+- Don't upload Chrome versions to the Chrome Web Store by hand either: the release workflow does it.
 
 ## Downloading an older version
 
